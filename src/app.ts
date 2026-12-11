@@ -239,9 +239,11 @@ export function createApp(): App {
     }
     const s = await buildServices(c.env);
     if (!(await s.settings.isWizardCompleted())) {
-      const s2 = s;
-      const brand = (await s2.settings.get(SettingKeys.brandName)) ?? "Registry";
+      const brand = (await s.settings.get(SettingKeys.brandName)) ?? "Registry";
       if (path.startsWith("/api/")) return fail(c, new AppError("setup_required", "first-run setup in progress"));
+      // during first run the only user that can exist is the seeded admin —
+      // send a logged-in visitor straight to the wizard instead of a dead end
+      if (c.get("user")) return c.redirect("/setup");
       return page(c, renderLandingPage({ brand, locale: c.get("locale"), setupMode: true, user: null, dict: null, suffixes: [], stats: null }), 503);
     }
     return next();
