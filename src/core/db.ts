@@ -40,14 +40,17 @@ const txScope = new AsyncLocalStorage<DbLike>();
 export async function withTransaction<T>(db: DbLike, fn: (tx: DbLike) => Promise<T>): Promise<T> {
   const outer = txScope.getStore();
   if (outer) return fn(outer);
-  // Test adapter (better-sqlite3) cannot run async transaction callbacks
-  // (drizzle sync dialect): each statement is atomic on the single connection,
-  // so we flatten to the scoped handle without an explicit BEGIN/COMMIT.
-  // Runtime D1 path uses a real async transaction.
-  if ((db as { __syncTx?: boolean }).__syncTx === true) {
-    return txScope.run(db, () => fn(db));
-  }
-  return db.transaction(async (tx) => txScope.run(tx as unknown as DbLike, () => fn(tx as unknown as DbLike)));
+  // Both production and test dialects flatten to a scoped handle:
+  // - better-sqlite3 test dialect is sync (each statement atomic on the single
+  //   connection);
+  // - D1 rejects explicit SQL transactions outright (`BEGIN` → error 7500) and
+  //   drizzle's D1 `transaction()` therefore throws on first use.
+  // Cross-statement atomicity is instead guaranteed by the discipline this
+  // codebase already enforces: single-statement conditional updates, gateway
+  // idempotency keys, append-only ledgers (points/audit), and the cron
+  // reconcilers (reclaimStaleOrders / reconcileFromRegistry) that converge any
+  // interrupted multi-write flow.
+  return txScope.run(db, () => fn(db));
 }
 
 /** The db-or-tx handle for the current scope (inside withTransaction → the tx). */

@@ -99,4 +99,13 @@ describe("architecture guards", () => {
     });
     expect(offenders).toEqual([]);
   });
+
+  it("no interactive SQL transactions anywhere (D1 rejects BEGIN — error 7500)", () => {
+    // D1 has no BEGIN/COMMIT/SAVEPOINT: withTransaction flattens to a scoped
+    // handle. Atomicity comes from conditional single-statement updates,
+    // idempotency keys, append-only ledgers and the cron reconcilers — never
+    // from drizzle's .transaction() (which would throw at runtime on D1).
+    const offenders = srcFiles.filter((p) => /\.transaction\(/.test(read(p)));
+    expect(offenders).toEqual([]);
+  });
 });
