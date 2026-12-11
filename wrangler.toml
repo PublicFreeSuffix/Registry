@@ -5,6 +5,12 @@ main = "src/index.ts"
 compatibility_date = "2026-06-01"
 compatibility_flags = ["nodejs_compat"]
 
+# workers.dev is DNS-poisoned in the target network region; the portal is
+# served through a custom domain on an owned zone instead.
+routes = [
+  { pattern = "registry.pfsdns.org", custom_domain = true }
+]
+
 [triggers]
 crons = ["*/10 * * * *"]
 
@@ -12,13 +18,13 @@ crons = ["*/10 * * * *"]
 [[d1_databases]]
 binding = "DB"
 database_name = "registry"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+database_id = "c4cebe1c-b0b7-431c-819d-a1d0964b1978"
 migrations_dir = "migrations"
 
 # KV holds only lossy caches (WHOIS snapshots / availability / suffix catalog / feed).
 [[kv_namespaces]]
 binding = "CACHE"
-id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+id = "d1014f9ff97b462ca4a9efa8392d94af"
 
 [vars]
 # Brand placeholder carried through the whitelabel convention; the real brand is
