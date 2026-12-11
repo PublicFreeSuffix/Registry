@@ -2,7 +2,7 @@
 
 import type { App } from "../core/kernel";
 import { ok } from "../core/response";
-import { buildServices } from "../app";
+import { buildServices } from "../hono-app";
 import { verifyWebhookSignature } from "../modules/gateway/client";
 
 export function mountInternalRoutes(app: App): void {

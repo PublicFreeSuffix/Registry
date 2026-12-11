@@ -2,23 +2,15 @@
 
 import type { App } from "../core/kernel";
 import { requireSuperAdmin } from "../core/kernel";
-import { ok, page } from "../core/response";
-import { buildServices } from "../app";
+import { ok } from "../core/response";
+import { buildServices } from "../hono-app";
 import { SettingKeys, wizardStepSchema, type WizardStepInput } from "../modules/settings/service";
-import { renderSetupPage } from "../pages";
 
 async function json(c: { req: { json(): Promise<unknown> } }): Promise<unknown> {
   return c.req.json();
 }
 
 export function mountSetupRoutes(app: App): void {
-  app.get("/setup", requireSuperAdmin, async (c) => {
-    const s = await buildServices(c.env);
-    const done = await s.settings.get(SettingKeys.wizardCompleted);
-    const steps: string[] = done ? (JSON.parse(done) as string[]) : [];
-    const brand = (await s.settings.get(SettingKeys.brandName)) ?? "Registry";
-    return page(c, renderSetupPage({ brand, locale: c.get("locale"), steps }));
-  });
 
   /** Gateway test connection must pass before the SEUS step can save (docs/PLAN.md §5). */
   app.post("/api/setup/step", requireSuperAdmin, async (c) => {

@@ -4,7 +4,7 @@ import type { App } from "../core/kernel";
 import { requireUser } from "../core/kernel";
 import { ok } from "../core/response";
 import { AppError } from "../core/exceptions";
-import { buildServices } from "../app";
+import { buildServices } from "../hono-app";
 import { domainRegisterSchema, domainRenewSchema, domainReleaseSchema, domainListSchema } from "../modules/domains/service";
 import { holderCreateSchema, holderFieldsSchema } from "../modules/holders/service";
 import { recordInputSchema } from "../modules/dns/service";

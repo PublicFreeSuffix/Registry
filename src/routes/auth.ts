@@ -5,7 +5,7 @@ import { SESSION_COOKIE, SESSION_ABSOLUTE_MS, readSessionCookie, requireUser } f
 import { ok } from "../core/response";
 import { AppError } from "../core/exceptions";
 import { cacheKey } from "../core/cache";
-import { buildServices } from "../app";
+import { buildServices } from "../hono-app";
 
 const OAUTH_TTL_SECONDS = 600;
 

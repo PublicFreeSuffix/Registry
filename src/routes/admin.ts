@@ -4,8 +4,7 @@ import type { App } from "../core/kernel";
 import { requireAdmin, requireSuperAdmin } from "../core/kernel";
 import { ok } from "../core/response";
 import { AppError } from "../core/exceptions";
-import { buildServices } from "../app";
-import { renderAdminPage } from "../views/admin";
+import { buildServices } from "../hono-app";
 import { banReasonSchema, pointsAdjustSchema } from "../modules/admin/service";
 
 async function json(c: { req: { json(): Promise<unknown> } }): Promise<unknown> {
@@ -13,22 +12,6 @@ async function json(c: { req: { json(): Promise<unknown> } }): Promise<unknown> 
 }
 
 export function mountAdminRoutes(app: App): void {
-  /** Admin console (SSR shell; data through the JSON APIs below). */
-  app.get("/admin", requireAdmin, async (c) => {
-    const s = await buildServices(c.env);
-    const user = c.get("user")!;
-    const brand = (await s.settings.get("brand.name" as never)) ?? "Registry";
-    const suffixes = await s.suffixes.listAll();
-    return c.html(
-      renderAdminPage({
-        brand,
-        locale: c.get("locale"),
-        user: { email: user.email, role: user.role },
-        suffixes: suffixes.map((x) => ({ etld: x.etld, enabled: x.enabled })),
-      }),
-    );
-  });
-
   /* -------------------------------- users -------------------------------- */
 
   app.get("/api/admin/users", requireAdmin, async (c) => {

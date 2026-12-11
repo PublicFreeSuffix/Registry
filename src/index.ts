@@ -5,7 +5,7 @@
  * slower jobs).
  */
 
-import { createApp, buildServices } from "./app";
+import { createApp, buildServices } from "./hono-app";
 import { eq as eq2 } from "drizzle-orm";
 import type { Env } from "./config";
 import { jobHandlers } from "./jobs";

@@ -24,11 +24,11 @@ describe("architecture guards", () => {
   const srcFiles = walk("src");
 
   it("no hand-rolled fetch( outside the gateway/auth oauth modules (single outbound surface)", () => {
-    // exemptions: src/index.ts + src/node/* = runtime entry points (Worker fetch
-    // handler / Hono-on-Node server invoking the app's own fetch); src/pages.ts +
-    // src/views/* = inline client-side scripts (browser-side fetch of our own JSON API)
+    // exemptions: src/index.ts + src/node/* = runtime entry points; src/app/* +
+    // src/components/* = Next.js layer (route bridges + client islands fetching
+    // our own JSON API); routes/setup.ts probes the gateway on wizard save
     const offenders = srcFiles.filter((p) => {
-      if (p.includes("modules/gateway/") || p.includes("modules/auth/oauth.ts") || p.includes("routes/setup.ts") || p === "src/index.ts" || p.includes("src/pages") || p.includes("src/views/") || p.includes("src/node/")) return false;
+      if (p.includes("modules/gateway/") || p.includes("modules/auth/oauth.ts") || p.includes("routes/setup.ts") || p === "src/index.ts" || p.includes("src/app/") || p.includes("src/components/") || p.includes("src/node/") || p === "src/lib/api-client.ts") return false;
       return /\bfetch\(/.test(read(p));
     });
     expect(offenders).toEqual([]);
@@ -93,9 +93,9 @@ describe("architecture guards", () => {
     const keyFile = read("src/modules/settings/service.ts");
     expect(keyFile).toContain("SettingKeys");
     // no module reads gateway secret directly from the DB
-    // pages.ts renders the wizard FORM field ids (UI surface, not a read path)
+    // the Next setup island renders the wizard FORM field ids (UI surface, not a read path)
     const offenders = srcFiles.filter((p) => {
-      if (p.includes("modules/settings/") || p.includes("routes/") || p.includes("app.ts") || p === "src/pages.ts") return false;
+      if (p.includes("modules/settings/") || p.includes("routes/") || p.includes("hono-app.ts") || p.includes("src/app/") || p.includes("src/components/")) return false;
       return /gateway\.secret|gatewaySecret/.test(read(p));
     });
     expect(offenders).toEqual([]);

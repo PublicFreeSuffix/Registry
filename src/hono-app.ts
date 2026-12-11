@@ -13,9 +13,9 @@ import { Cache, KvCache } from "./core/cache";
 import { EventBus } from "./core/events/bus";
 import { D1Queue } from "./core/queue";
 import { getD1Db, type Db } from "./core/db";
-import { toEnvelope, AppError } from "./core/exceptions";
-import { ok, fail, page } from "./core/response";
-import { detectLocale } from "./ui";
+import { AppError } from "./core/exceptions";
+import { ok, fail } from "./core/response";
+import { detectLocale } from "./lib/i18n";
 import { createSettingsService, SettingKeys } from "./modules/settings/service";
 import { createAuditService } from "./modules/audit/service";
 import { HttpGatewayClient, verifyWebhookSignature, type GatewayClient } from "./modules/gateway/client";
@@ -39,7 +39,6 @@ import { mountDashboardRoutes } from "./routes/dashboard";
 import { mountAdminRoutes } from "./routes/admin";
 import { mountInternalRoutes } from "./routes/internal";
 import { mountSetupRoutes } from "./routes/setup";
-import { renderLandingPage } from "./pages";
 
 export interface Services {
   env: Env;
@@ -230,38 +229,22 @@ export function createApp(): App {
     return next();
   });
 
-  // first-run gate: wizard routes + auth + internal stay reachable; everything
-  // else renders the maintenance notice until the wizard completes
+  // first-run gate: API surface returns setup_required until the wizard
+  // completes; page rendering + its gate live in the Next.js app layer
   app.use("*", async (c, next) => {
     const path = new URL(c.req.url).pathname;
-    if (path === "/login" || path.startsWith("/setup") || path.startsWith("/auth") || path.startsWith("/internal") || path.startsWith("/api/setup") || path.startsWith("/api/auth") || path.startsWith("/api/me")) {
+    if (path.startsWith("/auth") || path.startsWith("/internal") || path.startsWith("/api/setup") || path.startsWith("/api/auth") || path.startsWith("/api/me")) {
       return next();
     }
     const s = await buildServices(c.env);
     if (!(await s.settings.isWizardCompleted())) {
-      const brand = (await s.settings.get(SettingKeys.brandName)) ?? "Registry";
-      if (path.startsWith("/api/")) return fail(c, new AppError("setup_required", "first-run setup in progress"));
-      // during first run the only user that can exist is the seeded admin —
-      // send a logged-in visitor straight to the wizard instead of a dead end
-      if (c.get("user")) return c.redirect("/setup");
-      return page(c, renderLandingPage({ brand, locale: c.get("locale"), setupMode: true, user: null, dict: null, suffixes: [], stats: null }), 503);
+      return fail(c, new AppError("setup_required", "first-run setup in progress"));
     }
     return next();
   });
 
   // global error boundary (docs/ARCHITECTURE.md §1: AppError → envelope; unknown → 500, no stack leak)
-  app.onError((err, c) => {
-    if (new URL(c.req.url).pathname.startsWith("/api/") || new URL(c.req.url).pathname.startsWith("/internal")) {
-      return fail(c, err);
-    }
-    const { status, body } = toEnvelope(err);
-    // DEBUG_ERRORS=1 (temp diagnostic) surfaces the underlying message on the
-    // HTML error card; never enable in steady state.
-    const message = (c.env as { DEBUG_ERRORS?: string }).DEBUG_ERRORS === "1" && err instanceof Error
-      ? `${body.error.message} — ${err.message}`
-      : body.error.message;
-    return page(c, `<div class="card"><h1>${body.error.code}</h1><p>${message}</p><p><a href="/">← back</a></p></div>`, status as 200);
-  });
+  app.onError((err, c) => fail(c, err));
 
   mountPublicRoutes(app);
   mountAuthRoutes(app);
@@ -270,7 +253,7 @@ export function createApp(): App {
   mountInternalRoutes(app);
   mountSetupRoutes(app);
 
-  app.notFound((c) => (new URL(c.req.url).pathname.startsWith("/api/") ? fail(c, new AppError("not_found")) : page(c, "<div class='card'><h1>404</h1></div>", 404)));
+  app.notFound((c) => fail(c, new AppError("not_found")));
   app.get("/api/health", (c) => ok(c, { status: "ok", requestId: c.get("requestId") }));
   app.use("*", rateLimit("global", 3000, 60));
   return app;

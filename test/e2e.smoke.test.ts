@@ -15,7 +15,8 @@
 
 import { describe, it, expect } from "vitest";
 import { createTestEnv, signWebhook } from "./adapters";
-import { createApp } from "../src/app";
+import { createApp } from "../src/hono-app";
+import { maskFqdn } from "../src/lib/i18n";
 import type { Env } from "../src/config";
 
 const GATEWAY_SECRET = "gateway-hmac-secret-0123456789abcdef";
@@ -173,8 +174,7 @@ describe("e2e smoke", () => {
     const home = await call(app, env, "/api/public/suffixes");
     expect(home.status).toBe(200);
     expect((home.body.data as { suffixes: unknown[] }).suffixes.length).toBe(1);
-    const landing = await call(app, env, "/");
-    expect(landing.status).toBe(200);
+    // portal open is verified by the API gate lifting — page rendering lives in Next
   });
 
   it("④ pricing (portal-authoritative) + invite issue + invite signup (mutual reward)", async () => {
@@ -284,19 +284,14 @@ describe("e2e smoke", () => {
   });
 
   it("⑬ UI surfaces render + account ops: admin console, pricing/docs, zone export, bulk records, decommission guard", async () => {
-    // admin still logged in from ⑪ — SSR shells
-    for (const p of ["/login", "/pricing", "/docs/faq", "/docs/transfer-policy", "/admin", "/", "/dashboard"]) {
-      const page = await call(app, env, p);
-      expect(page.status).toBe(200);
-    }
+    // page rendering moved to the Next.js app layer — Hono is API-only here.
+    // The public-feed privacy mask (m***.etld) is asserted at the lib level:
+    expect(maskFqdn("myapp.example.org")).toBe("m***.example.org");
     // restore u3 (unban is the transactional inverse) so the public feed has an active registration
     const users2 = await call(app, env, "/api/admin/users");
     const u3row = (users2.body.data as { users: { id: string; email: string }[] }).users.find((u) => u.email === "u3@portal.test")!;
     const unban = await call(app, env, `/api/admin/users/${u3row.id}/unban`, jsonInit({ confirm: true }));
     expect(unban.status).toBe(200);
-    const landing = await raw(app, env, "/");
-    expect(landing.text).toContain("Recent registrations");
-    expect(landing.text).toContain("m***.example.org");
 
     // admin: orders list + reserved labels + suffix toggle round-trip
     const orders = await call(app, env, "/api/admin/orders");
