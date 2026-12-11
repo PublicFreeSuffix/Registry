@@ -11,6 +11,8 @@ import type { Env } from "../config";
 import { AppError } from "./exceptions";
 import { sha256Hex } from "../helpers/hmac";
 import { Cache, cacheKey } from "./cache";
+import { clientIp } from "../lib/client-ip";
+import type { Locale } from "../lib/i18n";
 import type { EventBus } from "./events/bus";
 
 export interface SessionUser {
@@ -24,7 +26,7 @@ export interface SessionUser {
 export interface AppVars {
   requestId: string;
   user: SessionUser | null;
-  locale: "en" | "zh";
+  locale: Locale;
   cache: Cache;
   bus: EventBus;
   /** bound per-env (Cloudflare siteverify when TURNSTILE_SECRET is set, no-op otherwise) */
@@ -51,7 +53,7 @@ export const securityHeaders: Middleware = async (c, next) => {
 
 export function rateLimit(bucket: string, limit: number, windowSeconds: number): Middleware {
   return async (c, next) => {
-    const ip = c.req.header("cf-connecting-ip") ?? "local";
+    const ip = clientIp(c.req.raw.headers, "local");
     const window = Math.floor(Date.now() / 1000 / windowSeconds);
     const count = await c.get("cache").increment(cacheKey("ratelimit", bucket, `${ip}:${window}`), windowSeconds);
     if (count > limit) throw new AppError("rate_limited", `too many ${bucket} requests, slow down`);

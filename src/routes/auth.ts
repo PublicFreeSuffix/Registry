@@ -6,6 +6,7 @@ import { ok } from "../core/response";
 import { AppError } from "../core/exceptions";
 import { cacheKey } from "../core/cache";
 import { buildServices } from "../hono-app";
+import { clientIp } from "../lib/client-ip";
 
 const OAUTH_TTL_SECONDS = 600;
 
@@ -19,7 +20,7 @@ export function mountAuthRoutes(app: App): void {
       // secret is configured the verifier is the no-op disabled default.
       const verifier = c.get("turnstileVerifier");
       const token = c.req.query("turnstile");
-      if (verifier && !(await verifier.verify(token, c.req.header("cf-connecting-ip") ?? null))) {
+      if (verifier && !(await verifier.verify(token, clientIp(c.req.raw.headers)))) {
         throw new AppError("forbidden", "human verification failed");
       }
       const state = crypto.randomUUID().replace(/-/g, "");

@@ -2,64 +2,73 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Card, CardContent } from "@/components/ui/card";
 import { getServices, currentLocale } from "@/lib/server";
-import { dict } from "@/lib/i18n";
 import { SettingKeys } from "@/modules/settings/service";
+import { LEGAL_SLUGS, isLegalSlug, legalDoc, renderVars, type LegalBlock, type LegalVars } from "@/lib/legal";
 
 export const dynamic = "force-dynamic";
 
-const DOC_SLUGS = ["faq", "terms", "privacy", "whois-policy", "transfer-policy"] as const;
-type DocSlug = (typeof DOC_SLUGS)[number];
-const DOC_TITLES: Record<DocSlug, string> = {
-  faq: "FAQ",
-  terms: "Terms of Service",
-  privacy: "Privacy Policy",
-  "whois-policy": "WHOIS & Verification Policy",
-  "transfer-policy": "Transfer Policy",
+const DOC_TITLES: Record<string, { en: string; zh: string }> = {
+  faq: { en: "FAQ", zh: "常见问题" },
+  terms: { en: "Terms of Service", zh: "服务条款" },
+  privacy: { en: "Privacy Policy", zh: "隐私政策" },
+  "acceptable-use": { en: "Acceptable Use Policy", zh: "可接受使用政策" },
+  "whois-policy": { en: "WHOIS & Verification Policy", zh: "WHOIS 与验证政策" },
+  "transfer-policy": { en: "Transfer Policy", zh: "过户政策" },
 };
 
-function docBody(slug: DocSlug, brand: string): React.ReactNode {
-  const b = brand;
-  switch (slug) {
-    case "faq":
+function docTitle(slug: string, locale: string): string {
+  const t = DOC_TITLES[slug]!;
+  return locale === "zh" ? t.zh : t.en;
+}
+
+function renderBlocks(blocks: LegalBlock[]) {
+  return blocks.map((b, i) => {
+    if ("h" in b) return <h2 key={i} className="mt-5 text-[17px] font-semibold tracking-tight first:mt-0">{b.h}</h2>;
+    if ("li" in b)
       return (
-        <>
-          <p><b>How do I register a domain?</b><br />Sign in with an invite code, add a WHOIS contact (holder), pick a name and confirm — points are charged and the name is live once the registry provisions the zone.</p>
-          <p><b>What is a holder?</b><br />The WHOIS contact profile attached to your domains. Lifecycle notifications are delivered by the registry to the holder&apos;s mailbox — the portal itself sends no email.</p>
-          <p><b>How do renewals work?</b><br />Renew by months (1–36) from the dashboard; expired names inside the hold window revive automatically on renewal.</p>
-          <p><b>What happens on release?</b><br />The name is soft-deleted at the registry and enters a 365-day cooldown during which nobody can re-register it.</p>
-        </>
+        <ul key={i} className="my-3 list-disc space-y-1.5 pl-5 text-[14px] leading-relaxed">
+          {b.li.map((x, j) => <li key={j}>{x}</li>)}
+        </ul>
       );
-    case "terms":
-      return (
-        <p>By using {b} you agree to: (1) provide accurate WHOIS contact data and keep it verified; (2) not use registered names for unlawful activity — abuse reports are investigated and violating names are suspended; (3) points are a prepaid balance, non-transferable outside the portal except via the documented name-transfer flow; (4) names may be suspended at registry or registry-operator discretion for policy violations.</p>
-      );
-    case "privacy":
-      return (
-        <p>{b} stores your account identity from the OAuth provider, your WHOIS contact profiles and operational logs. We do not send email: lifecycle notices are delivered by the registry to the holder mailbox. WHOIS data of registered names is published per registry policy; verification reminders reference the holder mailbox only. Abuse reports keep a hashed reporter IP. You may decommission your account once it holds no domains, which anonymizes the profile.</p>
-      );
-    case "whois-policy":
-      return (
-        <p>Every registration attaches a WHOIS holder profile. The registry runs a periodic verification window: you must confirm holder data via the mailed verification link within the deadline, or the domain enters WHOIS hold (delegation stopped, still renewable). Unverified profiles block new registrations. Data shown publicly follows the registry&apos;s WHOIS redaction policy.</p>
-      );
-    case "transfer-policy":
-      return (
-        <p>Intra-portal name transfers: the current owner generates a one-time transfer code (shown once, valid 7 days). The recipient confirms with the code and their holder profile; ownership moves immediately and the registry contact (WHOIS) is rebound in the same flow. Transfers are free of points; the 365-day release cooldown is unaffected. Report fraudulent transfers via the abuse form.</p>
-      );
-  }
+    return <p key={i} className="my-3 text-[14px] leading-relaxed">{b.p}</p>;
+  });
 }
 
 export default async function DocsPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  if (!DOC_SLUGS.includes(slug as DocSlug)) notFound();
+  if (!isLegalSlug(slug)) notFound();
   const s = await getServices();
-  const t = dict(await currentLocale());
-  const brand = (await s.settings.get(SettingKeys.brandName)) ?? "Registry";
-  const current = slug as DocSlug;
+  const locale = await currentLocale();
+  const current = slug;
+
+  const vals = await s.settings.getAll([
+    SettingKeys.brandName,
+    SettingKeys.contactEmail,
+    SettingKeys.abuseEmail,
+    SettingKeys.forumUrl,
+    SettingKeys.telegramUrl,
+  ] as never);
+
+  const vars: LegalVars = {
+    brand: vals[SettingKeys.brandName] ?? "Registry",
+    portalUrl: process.env.PORTAL_ORIGIN ?? "https://portal.example.com",
+    contactEmail: vals[SettingKeys.contactEmail] ?? "contact@example.com",
+    abuseEmail: vals[SettingKeys.abuseEmail] ?? "abuse@example.com",
+    forum: vals[SettingKeys.forumUrl] || "—",
+    telegram: vals[SettingKeys.telegramUrl] || "—",
+  };
+
+  const blocks = legalDoc(current, locale).map((b) => {
+    if ("p" in b) return { p: renderVars(b.p, vars) };
+    if ("li" in b) return { li: b.li.map((x) => renderVars(x, vars)) };
+    return b;
+  });
+
   return (
     <div className="space-y-5">
-      <h1 className="text-[28px] font-bold tracking-tight">{DOC_TITLES[current]}</h1>
+      <h1 className="text-[28px] font-bold tracking-tight">{docTitle(current, locale)}</h1>
       <div className="inline-flex max-w-full flex-wrap gap-0.5 rounded-xl bg-secondary/70 p-1">
-        {DOC_SLUGS.map((x) => (
+        {LEGAL_SLUGS.map((x) => (
           <Link
             key={x}
             href={`/docs/${x}`}
@@ -69,12 +78,12 @@ export default async function DocsPage({ params }: { params: Promise<{ slug: str
               (x === current ? "bg-card font-semibold text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")
             }
           >
-            {DOC_TITLES[x]}
+            {docTitle(x, locale)}
           </Link>
         ))}
       </div>
       <Card>
-        <CardContent className="max-w-[70ch] pt-5 [&_b]:font-semibold [&_p]:my-3">{docBody(current, brand)}</CardContent>
+        <CardContent className="max-w-[70ch] pt-5 [&_b]:font-semibold">{renderBlocks(blocks)}</CardContent>
       </Card>
     </div>
   );

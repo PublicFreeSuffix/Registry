@@ -9,14 +9,17 @@ import { redirect } from "next/navigation";
 import { buildServices, type Services } from "../hono-app";
 import { SESSION_COOKIE, type SessionUser } from "../core/kernel";
 import { getEnv } from "../node/env";
-import { detectLocale, type Locale } from "./i18n";
+import { detectLocale, isLocale, DEFAULT_LOCALE, LOCALE_COOKIE, type Locale } from "./i18n";
 
 export async function getServices(): Promise<Services> {
   return buildServices(getEnv());
 }
 
+/** Locale resolution order: explicit cookie > Accept-Language > English. */
 export async function currentLocale(): Promise<Locale> {
-  const h = await headers();
+  const [jar, h] = await Promise.all([cookies(), headers()]);
+  const cookieVal = jar.get(LOCALE_COOKIE)?.value;
+  if (isLocale(cookieVal)) return cookieVal;
   return detectLocale(h.get("accept-language") ?? undefined);
 }
 

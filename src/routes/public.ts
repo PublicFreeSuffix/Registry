@@ -9,6 +9,7 @@ import { domainSearchSchema } from "../modules/domains/service";
 import { LABEL_RE } from "../modules/domains/types";
 import { SettingKeys } from "../modules/settings/service";
 import { buildServices } from "../hono-app";
+import { clientIp } from "../lib/client-ip";
 
 export function mountPublicRoutes(app: App): void {
   /** Availability search (rate-limited; Turnstile layered per route group in production). */
@@ -58,7 +59,7 @@ export function mountPublicRoutes(app: App): void {
   app.post("/api/public/abuse", rateLimit("abuse", 10, 3600), async (c) => {
     const s = await buildServices(c.env);
     const input = abuseReportSchema.parse(await c.req.json());
-    const ip = c.req.header("cf-connecting-ip") ?? null;
+    const ip = clientIp(c.req.raw.headers);
     const res = await s.abuse.submit(input, ip);
     return ok(c, res, 201);
   });
@@ -67,5 +68,22 @@ export function mountPublicRoutes(app: App): void {
     const s = await buildServices(c.env);
     const input = abuseStatusSchema.parse(await c.req.json());
     return ok(c, await s.abuse.status(input)); // identical shape whether found or not (anti-enumeration)
+  });
+
+  /** GDPR consent audit trail: category decisions are stored hashed-free, minimal. */
+  app.post("/api/public/consent", rateLimit("consent", 30, 3600), async (c) => {
+    const s = await buildServices(c.env);
+    const body = (await c.req.json()) as { preferences?: unknown; analytics?: unknown; ts?: unknown };
+    if (typeof body.preferences !== "boolean" || typeof body.analytics !== "boolean") {
+      throw new AppError("bad_request", "preferences/analytics booleans required");
+    }
+    await s.audit.record({
+      actorId: null,
+      action: "consent.set",
+      targetType: "consent",
+      targetId: "visitor",
+      diff: { preferences: body.preferences, analytics: body.analytics, ip: clientIp(c.req.raw.headers) },
+    });
+    return ok(c, { recorded: true }, 201);
   });
 }

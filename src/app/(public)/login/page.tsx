@@ -35,9 +35,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
               <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer />
             </>
           )}
-          <p className="mt-5 text-[13px] text-muted-foreground">
-            New accounts require an invite code. Your WHOIS lifecycle mail is sent by the registry to the holder mailbox — the portal sends none.
-          </p>
+          <p className="mt-5 text-[13px] text-muted-foreground">{t.loginNote}</p>
         </CardContent>
       </Card>
     </div>

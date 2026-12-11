@@ -7,7 +7,7 @@ import { api, errText } from "@/lib/api-client";
 
 type CheckResult = { fqdnUnicode: string; available: boolean; reason?: string; premium?: boolean };
 
-export function AvailabilitySearch({ suffixes, checkLabel, nameLabel }: { suffixes: string[]; checkLabel: string; nameLabel: string }) {
+export function AvailabilitySearch({ suffixes, checkLabel, nameLabel, placeholder }: { suffixes: string[]; checkLabel: string; nameLabel: string; placeholder?: string }) {
   const [label, setLabel] = React.useState("");
   const [suffix, setSuffix] = React.useState(suffixes[0] ?? "");
   const [busy, setBusy] = React.useState(false);
@@ -38,7 +38,7 @@ export function AvailabilitySearch({ suffixes, checkLabel, nameLabel }: { suffix
         <Input
           value={label}
           onChange={(e) => setLabel(e.target.value)}
-          placeholder="example"
+          placeholder={placeholder ?? "example"}
           aria-label={nameLabel}
           autoComplete="off"
           autoCapitalize="none"

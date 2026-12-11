@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -41,17 +40,17 @@ export default async function LandingPage() {
         <h1 className="text-[34px] font-bold leading-tight tracking-tight">{t.search}</h1>
         <p className="mb-7 mt-1.5 text-muted-foreground">{brand ?? "Registry"} · {t.tagline}</p>
         {enabled.length > 0 ? (
-          <AvailabilitySearch suffixes={enabled.map((x) => x.etld)} checkLabel={t.check} nameLabel="domain name" />
+          <AvailabilitySearch suffixes={enabled.map((x) => x.etld)} checkLabel={t.check} nameLabel={t.nameField} placeholder={t.searchPlaceholder} />
         ) : (
-          <p className="text-sm text-muted-foreground">No suffixes published yet — the registry catalog has not been synced.</p>
+          <p className="text-sm text-muted-foreground">{t.noSuffixes}</p>
         )}
       </section>
 
       {all.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle>Suffixes &amp; pricing</CardTitle>
-            <CardDescription>Full tiers and premium pricing on the pricing page.</CardDescription>
+            <CardTitle>{t.supportedSuffixes}</CardTitle>
+            <CardDescription>{t.priceHint}</CardDescription>
           </CardHeader>
           <CardContent>
             <div className="overflow-x-auto rounded-lg border">
@@ -76,9 +75,6 @@ export default async function LandingPage() {
                 </tbody>
               </table>
             </div>
-            <p className="mt-2 text-[13px] text-muted-foreground">
-              See <Link href="/pricing" className="text-brand hover:underline">pricing</Link> for multi-year tiers, premium pricing and caps.
-            </p>
           </CardContent>
         </Card>
       )}
@@ -87,13 +83,13 @@ export default async function LandingPage() {
         <Card>
           <CardContent className="pt-5">
             <b className="block text-[22px] font-bold tracking-tight">{activeCount}</b>
-            <span className="text-xs text-muted-foreground">active domains</span>
+            <span className="text-xs text-muted-foreground">{t.activeDomains}</span>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="pt-5">
             <b className="block text-[22px] font-bold tracking-tight">{all.length}</b>
-            <span className="text-xs text-muted-foreground">suffixes</span>
+            <span className="text-xs text-muted-foreground">{t.suffixes}</span>
           </CardContent>
         </Card>
       </div>
