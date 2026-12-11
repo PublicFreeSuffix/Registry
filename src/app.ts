@@ -255,7 +255,12 @@ export function createApp(): App {
       return fail(c, err);
     }
     const { status, body } = toEnvelope(err);
-    return page(c, `<div class="card"><h1>${body.error.code}</h1><p>${body.error.message}</p><p><a href="/">← back</a></p></div>`, status as 200);
+    // DEBUG_ERRORS=1 (temp diagnostic) surfaces the underlying message on the
+    // HTML error card; never enable in steady state.
+    const message = (c.env as { DEBUG_ERRORS?: string }).DEBUG_ERRORS === "1" && err instanceof Error
+      ? `${body.error.message} — ${err.message}`
+      : body.error.message;
+    return page(c, `<div class="card"><h1>${body.error.code}</h1><p>${message}</p><p><a href="/">← back</a></p></div>`, status as 200);
   });
 
   mountPublicRoutes(app);

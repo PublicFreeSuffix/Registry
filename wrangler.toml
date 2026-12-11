@@ -30,3 +30,5 @@ id = "d1014f9ff97b462ca4a9efa8392d94af"
 # Brand placeholder carried through the whitelabel convention; the real brand is
 # written by the Setup Wizard into the settings single source (never edit here).
 APP_NAME = "Registry"
+# TEMP diagnostic (remove after login debugging): surface raw error messages
+DEBUG_ERRORS = "1"

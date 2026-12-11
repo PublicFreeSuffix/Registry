@@ -24,10 +24,11 @@ describe("architecture guards", () => {
   const srcFiles = walk("src");
 
   it("no hand-rolled fetch( outside the gateway/auth oauth modules (single outbound surface)", () => {
-    // exemptions: src/index.ts = the Worker fetch handler itself; src/pages.ts +
+    // exemptions: src/index.ts + src/node/* = runtime entry points (Worker fetch
+    // handler / Hono-on-Node server invoking the app's own fetch); src/pages.ts +
     // src/views/* = inline client-side scripts (browser-side fetch of our own JSON API)
     const offenders = srcFiles.filter((p) => {
-      if (p.includes("modules/gateway/") || p.includes("modules/auth/oauth.ts") || p.includes("routes/setup.ts") || p === "src/index.ts" || p.includes("src/pages") || p.includes("src/views/")) return false;
+      if (p.includes("modules/gateway/") || p.includes("modules/auth/oauth.ts") || p.includes("routes/setup.ts") || p === "src/index.ts" || p.includes("src/pages") || p.includes("src/views/") || p.includes("src/node/")) return false;
       return /\bfetch\(/.test(read(p));
     });
     expect(offenders).toEqual([]);

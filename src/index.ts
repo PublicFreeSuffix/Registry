@@ -74,8 +74,11 @@ export default {
         await handlers["sweep.expiry"]!({}, { id: "cron" });
         // ③ slow cadence jobs (KV last-run markers gate the */10 ticks):
         //    suffix catalog mirror every 24h + authoritative domain.list reconciliation every 6h
-        await runIfDue(env.CACHE, "cron:last-catalog-sync", CATALOG_SYNC_INTERVAL_MS, () => s.suffixes.syncFromCatalog().then(() => undefined));
-        await runIfDue(env.CACHE, "cron:last-reconcile", RECONCILE_INTERVAL_MS, () => s.domains.reconcileFromRegistry("system").then(() => undefined));
+        //    skipped entirely before first-run setup completes (no gateway credentials yet)
+        if (await s.settings.isWizardCompleted()) {
+          await runIfDue(env.CACHE, "cron:last-catalog-sync", CATALOG_SYNC_INTERVAL_MS, () => s.suffixes.syncFromCatalog().then(() => undefined));
+          await runIfDue(env.CACHE, "cron:last-reconcile", RECONCILE_INTERVAL_MS, () => s.domains.reconcileFromRegistry("system").then(() => undefined));
+        }
       })(),
     );
   },

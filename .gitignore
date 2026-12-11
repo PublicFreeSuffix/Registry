@@ -11,3 +11,6 @@ output/
 !.env.example
 coverage/
 .vitest/
+
+data/
+.env
