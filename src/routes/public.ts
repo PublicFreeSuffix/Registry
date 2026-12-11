@@ -1,4 +1,4 @@
-/** routes/public — visitor surface (docs/PLAN.md §2.1): landing data, availability search, WHOIS lookup, abuse. */
+/** routes/public — visitor surface (docs/PLAN.md §2.1): landing, pricing, docs, availability, WHOIS, abuse, login. */
 
 import type { App } from "../core/kernel";
 import { requireUser, rateLimit } from "../core/kernel";
@@ -9,11 +9,17 @@ import { domainSearchSchema } from "../modules/domains/service";
 import { LABEL_RE } from "../modules/domains/types";
 import { SettingKeys } from "../modules/settings/service";
 import { buildServices } from "../app";
+import { renderPricingPage, renderDocsPage, DOC_SLUGS, type DocSlug } from "../views/public";
+import { renderLoginPage, renderConsolePage } from "../views/console";
+
+async function brandOf(s: Awaited<ReturnType<typeof buildServices>>): Promise<string> {
+  return (await s.settings.get(SettingKeys.brandName)) ?? "Registry";
+}
 
 export function mountPublicRoutes(app: App): void {
   app.get("/", async (c) => {
     const s = await buildServices(c.env);
-    const brand = (await s.settings.get(SettingKeys.brandName)) ?? "Registry";
+    const brand = await brandOf(s);
     const all = await s.suffixes.listAll();
     return c.html(
       (await import("../pages")).renderLandingPage({
@@ -23,27 +29,91 @@ export function mountPublicRoutes(app: App): void {
         dict: (await import("../ui")).dict(c.get("locale")),
         setupMode: false,
         suffixes: all.map((x) => ({ etld: x.etld, priceTiers: x.priceTiers, enabled: x.enabled })),
-        stats: { domains: await s.domains.countActive(), suffixes: all.length, registrations: [] },
+        stats: { domains: await s.domains.countActive(), suffixes: all.length, registrations: await s.domains.recentRegistrations(5) },
       }),
     );
   });
 
+  /** Self-service console (domains / DNS / holders / transfers / account). */
   app.get("/dashboard", requireUser, async (c) => {
     const s = await buildServices(c.env);
     const user = c.get("user")!;
-    const brand = (await s.settings.get(SettingKeys.brandName)) ?? "Registry";
+    const brand = await brandOf(s);
     const { dict } = await import("../ui");
-    const list = await s.domains.listForUser(user.id, { limit: 50 });
-    const holders = await s.holders.listForUser(user.id);
+    const all = await s.suffixes.listAll();
     return c.html(
-      (await import("../pages")).renderDashboardPage({
+      renderConsolePage({
         brand,
         locale: c.get("locale"),
-        user,
         dict: dict(c.get("locale")),
+        user,
         balance: await s.points.balance(user.id),
-        domains: list.items.map((d) => ({ fqdn: d.fqdn, status: d.status, expiresAt: d.expiresAt, handle: d.handle })),
-        holders: holders.map((h) => ({ label: h.label, email: h.email })),
+        suffixes: all.map((x) => ({ etld: x.etld, enabled: x.enabled, price1: x.priceTiers.find((p) => p.years === 1)?.price ?? null })),
+        providers: s.oauthProviders.map((p) => p.name),
+        isAdmin: user.role === "admin" || user.role === "super_admin",
+      }),
+    );
+  });
+
+  /** Login page: OAuth buttons + invite code + optional Turnstile widget. */
+  app.get("/login", async (c) => {
+    const s = await buildServices(c.env);
+    const brand = await brandOf(s);
+    const { dict } = await import("../ui");
+    return c.html(
+      renderLoginPage({
+        brand,
+        locale: c.get("locale"),
+        dict: dict(c.get("locale")),
+        providers: s.oauthProviders.map((p) => p.name),
+        turnstileSiteKey: c.env.TURNSTILE_SITE_KEY ?? null,
+        invite: c.req.query("invite") ?? "",
+        error: c.req.query("error"),
+      }),
+    );
+  });
+
+  app.get("/pricing", async (c) => {
+    const s = await buildServices(c.env);
+    const brand = await brandOf(s);
+    const { dict } = await import("../ui");
+    const user = c.get("user");
+    return c.html(
+      renderPricingPage({
+        brand,
+        locale: c.get("locale"),
+        dict: dict(c.get("locale")),
+        user: user ? { id: user.id, role: user.role } : null,
+        suffixes: (await s.suffixes.listAll()).map((x) => ({
+          etld: x.etld,
+          enabled: x.enabled,
+          priceTiers: x.priceTiers,
+          premiumPriceTiers: x.premiumPriceTiers,
+          minLabelLength: x.minLabelLength,
+          maxLabelLength: x.maxLabelLength,
+          idnRegistrationEnabled: x.idnRegistrationEnabled,
+          dnssecEnabled: x.dnssecEnabled,
+          perUserCap: x.perUserCap,
+        })),
+      }),
+    );
+  });
+
+  /** Whitelabel static docs (docs/PLAN.md §2.1). */
+  app.get("/docs/:slug", async (c) => {
+    const slug = c.req.param("slug");
+    if (!DOC_SLUGS.includes(slug as DocSlug)) throw new AppError("not_found", "unknown doc page");
+    const s = await buildServices(c.env);
+    const brand = await brandOf(s);
+    const { dict } = await import("../ui");
+    const user = c.get("user");
+    return c.html(
+      renderDocsPage({
+        brand,
+        locale: c.get("locale"),
+        dict: dict(c.get("locale")),
+        user: user ? { id: user.id, role: user.role } : null,
+        slug: slug as DocSlug,
       }),
     );
   });
@@ -66,7 +136,19 @@ export function mountPublicRoutes(app: App): void {
     const s = await buildServices(c.env);
     const all = await s.suffixes.listAll();
     return ok(c, {
-      suffixes: all.map((x) => ({ etld: x.etld, enabled: x.enabled, priceTiers: x.priceTiers, premiumPriceTiers: x.premiumPriceTiers, minYears: x.minYears, maxYears: x.maxYears, idnRegistrationEnabled: x.idnRegistrationEnabled, dnssecEnabled: x.dnssecEnabled })),
+      suffixes: all.map((x) => ({
+        etld: x.etld,
+        enabled: x.enabled,
+        priceTiers: x.priceTiers,
+        premiumPriceTiers: x.premiumPriceTiers,
+        minLabelLength: x.minLabelLength,
+        maxLabelLength: x.maxLabelLength,
+        minYears: x.minYears,
+        maxYears: x.maxYears,
+        perUserCap: x.perUserCap,
+        idnRegistrationEnabled: x.idnRegistrationEnabled,
+        dnssecEnabled: x.dnssecEnabled,
+      })),
     });
   });
 
@@ -94,5 +176,4 @@ export function mountPublicRoutes(app: App): void {
     const row = await s.abuse.status(input);
     return ok(c, row); // identical shape whether found or not (anti-enumeration)
   });
-
 }

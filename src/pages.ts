@@ -26,8 +26,14 @@ export function renderLandingPage(d: LandingData): string {
     })
     .join("");
   const nav = d.user
-    ? `<a href="/">${esc(d.brand)}</a><a href="/dashboard">${esc(d.dict?.dashboard ?? "Dashboard")}</a><form method="post" action="/api/auth/signout" style="display:inline"><button class="btn">${esc(d.dict?.signOut ?? "Sign out")}</button></form>`
-    : `<a href="/">${esc(d.brand)}</a><a href="/auth/github/start">${esc(d.dict?.signIn ?? "Sign in")}</a>`;
+    ? `<a href="/">${esc(d.brand)}</a><a href="/pricing">Pricing</a><a href="/docs/faq">Docs</a><a href="/dashboard">${esc(d.dict?.dashboard ?? "Dashboard")}</a><form method="post" action="/api/auth/signout" style="display:inline"><button class="btn">${esc(d.dict?.signOut ?? "Sign out")}</button></form>`
+    : `<a href="/">${esc(d.brand)}</a><a href="/pricing">Pricing</a><a href="/docs/faq">Docs</a><a href="/login">${esc(d.dict?.signIn ?? "Sign in")}</a>`;
+  const feed =
+    d.stats && d.stats.registrations.length > 0
+      ? `<div class="card"><h2>Recent registrations</h2><table>${d.stats.registrations
+          .map((r) => `<tr><td class="chip">${esc(r.fqdn)}</td><td class="muted">${new Date(r.registeredAt).toISOString().slice(0, 10)}</td></tr>`)
+          .join("")}</table></div>`
+      : "";
   const body = d.setupMode
     ? `<div class="card"><h1>Setup in progress</h1><p class="muted">${esc(t.setupRequired ?? "")}</p></div>`
     : `<div class="card"><h1>${esc(t.search)}</h1>
@@ -39,6 +45,7 @@ export function renderLandingPage(d: LandingData): string {
       <p id="result" class="muted"></p></div>
 <div class="card"><h2>Suffixes &amp; pricing</h2><table><tr><th>etld</th><th>1 year</th><th></th></tr>${suffixRows}</table></div>
 ${d.stats ? `<div class="stats"><div class="stat"><b>${d.stats.domains}</b>domains</div><div class="stat"><b>${d.stats.suffixes}</b>suffixes</div></div>` : ""}
+${feed}
 <script>
 async function doCheck() {
   const label = document.getElementById('label').value.trim();

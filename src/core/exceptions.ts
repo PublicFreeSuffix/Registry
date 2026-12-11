@@ -58,6 +58,12 @@ export const ErrorCode = {
   admin_only: 403,
   super_admin_only: 403,
   audit_required: 400,
+  // account / bindings (account center)
+  holder_label_taken: 409,
+  oauth_already_linked: 409,
+  oauth_link_conflict: 409,
+  oauth_last_binding: 409,
+  decommission_blocked: 409,
 } as const;
 
 export type ErrorCodeKey = keyof typeof ErrorCode;

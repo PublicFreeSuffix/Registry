@@ -373,6 +373,23 @@ export function createDomainsService(db: DbLike, deps: {
     return Number(row?.n ?? 0);
   }
 
+  /** Recent-registrations feed for the landing page — labels are masked for privacy. */
+  async function recentRegistrations(limit: number): Promise<{ fqdn: string; registeredAt: number }[]> {
+    const rows = await db
+      .select({ fqdn: domains.fqdn, registeredAt: domains.registeredAt })
+      .from(domains)
+      .where(eq(domains.status, "active"))
+      .orderBy(desc(domains.registeredAt))
+      .limit(Math.min(Math.max(limit, 1), 20));
+    return rows
+      .filter((r) => r.registeredAt !== null)
+      .map((r) => {
+        const [label, ...rest] = r.fqdn.split(".");
+        const masked = `${(label ?? "?").slice(0, 1)}***.${rest.join(".")}`;
+        return { fqdn: masked, registeredAt: r.registeredAt! };
+      });
+  }
+
   /**
    * Narrow mirror write for inbound webhook re-emitted events (suspended /
    * reactivated / expired / released): status-only update, no re-emission
@@ -396,6 +413,7 @@ export function createDomainsService(db: DbLike, deps: {
     applyMirrorStatus,
     reconcileFromRegistry,
     countActive,
+    recentRegistrations,
   };
 }
 

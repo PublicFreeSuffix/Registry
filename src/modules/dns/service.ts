@@ -282,6 +282,49 @@ export function createDnsService(db: DbLike, deps: { bus: EventBus; gateway: Gat
         .set({ syncStatus: status as "pending" | "syncing" | "synced" | "failed", suspended, suspendReason: reason, updatedAt: Date.now() })
         .where(eq(dnsZones.id, zone.id));
     },
+
+    /** BIND zone-file export (docs/PLAN.md §2.2): disabled records are commented out. */
+    async exportZoneFile(userId: string, fqdn: string): Promise<string> {
+      const zone = await zoneForUser(userId, fqdn);
+      const rows = await db.select().from(dnsRecords).where(eq(dnsRecords.zoneId, zone.id)).orderBy(asc(dnsRecords.name));
+      const lines = [`; zone file export for ${zone.fqdn} — generated ${new Date().toISOString()}`];
+      for (const r of rows) {
+        const line = `${r.name}\t${r.ttl}\tIN\t${r.type}\t${r.priority !== null && (r.type === "MX" || r.type === "SRV") ? `${r.priority} ` : ""}${r.content}`;
+        lines.push(r.disabled ? `; disabled: ${line}` : line);
+      }
+      return lines.join("\n") + "\n";
+    },
+
+    /** Bulk enable/disable/delete of selected records (docs/PLAN.md §3-1); re-applies desired state. */
+    async bulkRecords(userId: string, fqdn: string, action: "enable" | "disable" | "delete", ids: string[]): Promise<{ affected: number }> {
+      if (!Array.isArray(ids) || ids.length === 0 || ids.length > 500) throw new AppError("dns_batch_invalid", "ids must be a non-empty list (≤500)");
+      const zone = await zoneForUser(userId, fqdn);
+      if (zone.suspended) throw new AppError("dns_zone_suspended", "zone suspended");
+      let affected = 0;
+      for (const id of ids) {
+        if (action === "delete") {
+          const res = await db.delete(dnsRecords).where(and(eq(dnsRecords.id, id), eq(dnsRecords.zoneId, zone.id))).returning();
+          affected += res.length;
+        } else {
+          const res = await db
+            .update(dnsRecords)
+            .set({ disabled: action === "disable", updatedAt: Date.now() })
+            .where(and(eq(dnsRecords.id, id), eq(dnsRecords.zoneId, zone.id)))
+            .returning();
+          affected += res.length;
+        }
+      }
+      if (affected > 0 && action !== "disable") {
+        // desired state changed → converge the registry view
+        const live = await db.select().from(dnsRecords).where(eq(dnsRecords.zoneId, zone.id));
+        const wire: GatewayRecord[] = live
+          .filter((r) => !r.disabled)
+          .map((r) => ({ type: r.type as DnsType, name: r.name, content: r.content, ttl: r.ttl, priority: r.priority ?? undefined }));
+        await gateway.recordsApply(fqdn, wire);
+      }
+      deps.bus.emit("dns.records.bulk", { fqdn, userId, action, affected });
+      return { affected };
+    },
   };
 }
 

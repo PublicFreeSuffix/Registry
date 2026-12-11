@@ -5,7 +5,7 @@
  * AGENTS.md invariant #1) wired in listeners.ts.
  */
 
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { oauthAccounts } from "../../db/schema";
 import { AppError } from "../../core/exceptions";
 import { withTransaction, type DbLike } from "../../core/db";
@@ -85,6 +85,38 @@ export function createAuthService(db: DbLike, deps: { bus: EventBus; users: User
     async getUserRole(userId: string): Promise<"user" | "admin" | "super_admin"> {
       const u = await users.findById(userId);
       return u?.role ?? "user";
+    },
+
+    /* ------------------------- OAuth binding management ------------------------- */
+
+    async listBindings(userId: string): Promise<{ id: string; provider: string; emailAtProvider: string; createdAt: number }[]> {
+      const rows = await db.select().from(oauthAccounts).where(eq(oauthAccounts.userId, userId)).orderBy(asc(oauthAccounts.createdAt));
+      return rows.map((r) => ({ id: r.id, provider: r.provider, emailAtProvider: r.emailAtProvider, createdAt: r.createdAt }));
+    },
+
+    /** Link an additional provider identity to an existing signed-in account. */
+    async linkAccount(userId: string, profile: OAuthProfile): Promise<void> {
+      const existing = await this.findAccount(profile.provider, profile.providerUid);
+      if (existing === userId) throw new AppError("oauth_already_linked", "this provider identity is already linked to your account");
+      if (existing) throw new AppError("oauth_link_conflict", "this provider identity is linked to another account");
+      await db.insert(oauthAccounts).values({
+        id: newId("oau"),
+        userId,
+        provider: profile.provider,
+        providerUid: profile.providerUid,
+        emailAtProvider: profile.email,
+        createdAt: Date.now(),
+      });
+      await audit.record({ actorId: userId, action: "oauth.linked", targetType: "user", targetId: userId, diff: { provider: profile.provider } });
+    },
+
+    /** Unbind — never the last login method (lockout protection). */
+    async unlinkBinding(userId: string, bindingId: string): Promise<void> {
+      const rows = await db.select({ id: oauthAccounts.id }).from(oauthAccounts).where(eq(oauthAccounts.userId, userId));
+      if (rows.length <= 1) throw new AppError("oauth_last_binding", "cannot unlink your only login method");
+      const [row] = await db.delete(oauthAccounts).where(and(eq(oauthAccounts.id, bindingId), eq(oauthAccounts.userId, userId))).returning();
+      if (!row) throw new AppError("not_found", "binding not found");
+      await audit.record({ actorId: userId, action: "oauth.unlinked", targetType: "user", targetId: userId, diff: { bindingId } });
     },
   };
 }

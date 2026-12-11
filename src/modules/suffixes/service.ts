@@ -118,6 +118,12 @@ export function createSuffixesService(db: DbLike, gateway: GatewayClient, cache:
       await db.update(suffixes).set({ priceTiers: JSON.stringify(tiers), updatedAt: Date.now() }).where(eq(suffixes.etld, etld));
     },
 
+    /** Admin enable/disable switch (catalog sync preserves it via the enabled∧¬adminDisabled projection). */
+    async setEnabled(etld: string, enabled: boolean): Promise<void> {
+      await db.update(suffixes).set({ enabled, updatedAt: Date.now() }).where(eq(suffixes.etld, etld.toLowerCase()));
+      await cache.delete(cacheKey("suffixes", "catalog", "all"));
+    },
+
     async upsertPremiumTiers(etld: string, tiers: { maxLen: number; price: number }[]): Promise<void> {
       await db.update(suffixes).set({ premiumPriceTiers: JSON.stringify(tiers), updatedAt: Date.now() }).where(eq(suffixes.etld, etld));
     },

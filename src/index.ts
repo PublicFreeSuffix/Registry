@@ -1,6 +1,8 @@
 /**
  * src/index.ts — Worker entry: fetch (Hono app) + scheduled (Cron driver:
- * queue processing + sweeps + reconciliation, bounded per batch).
+ * queue processing + sweeps + catalog sync + authoritative reconciliation,
+ * bounded per batch, KV last-run markers so the 10-minute cron tick can host
+ * slower jobs).
  */
 
 import { createApp, buildServices } from "./app";
@@ -10,6 +12,26 @@ import { jobHandlers } from "./jobs";
 import type { D1Queue } from "./core/queue";
 
 const app = createApp();
+
+/** Catalog mirror refresh cadence (docs/PLAN.md §9.2-1: 24h cron sync). */
+const CATALOG_SYNC_INTERVAL_MS = 24 * 3_600_000;
+/** Authoritative reconciliation cadence (docs/AGENTS.md §8: periodic full compare). */
+const RECONCILE_INTERVAL_MS = 6 * 3_600_000;
+
+/**
+ * Run a slow cron job at most once per interval — KV last-run marker, written
+ * only after success (fail-open: a failed run retries on the next cron tick).
+ */
+async function runIfDue(cache: Env["CACHE"], marker: string, intervalMs: number, job: () => Promise<void>): Promise<void> {
+  try {
+    const last = await cache.get(marker);
+    if (last && Date.now() - Number(last) < intervalMs) return;
+    await job();
+    await cache.put(marker, String(Date.now()));
+  } catch (err) {
+    console.error(`[cron] ${marker} failed (will retry next tick):`, err);
+  }
+}
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -50,6 +72,10 @@ export default {
         // ② periodic sweeps (cron */10): order timeout reclaim + expiry sweep
         await handlers["order.timeout"]!({}, { id: "cron" });
         await handlers["sweep.expiry"]!({}, { id: "cron" });
+        // ③ slow cadence jobs (KV last-run markers gate the */10 ticks):
+        //    suffix catalog mirror every 24h + authoritative domain.list reconciliation every 6h
+        await runIfDue(env.CACHE, "cron:last-catalog-sync", CATALOG_SYNC_INTERVAL_MS, () => s.suffixes.syncFromCatalog().then(() => undefined));
+        await runIfDue(env.CACHE, "cron:last-reconcile", RECONCILE_INTERVAL_MS, () => s.domains.reconcileFromRegistry("system").then(() => undefined));
       })(),
     );
   },

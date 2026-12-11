@@ -116,6 +116,15 @@ async function call(app: ReturnType<typeof createApp>, env: Env, path: string, i
   return { status: res.status, body };
 }
 
+/** Raw text fetch (zone-file export and other non-JSON responses). */
+async function raw(app: ReturnType<typeof createApp>, env: Env, path: string): Promise<{ status: number; text: string }> {
+  const headers = new Headers();
+  const cookieStr = Object.entries(cookies).map(([k, v]) => `${k}=${v}`).join("; ");
+  if (cookieStr) headers.set("cookie", cookieStr);
+  const res = await app.request(`https://portal.test${path}`, { headers, redirect: "manual" }, env);
+  return { status: res.status, text: await res.text() };
+}
+
 async function loginAs(app: ReturnType<typeof createApp>, env: Env, code: string, invite?: string): Promise<void> {
   cookies = {};
   const start = await app.request(`https://portal.test/auth/github/start${invite ? `?invite=${invite}` : ""}`, { redirect: "manual" }, env);
@@ -272,5 +281,64 @@ describe("e2e smoke", () => {
     for (const sig of stubState.signatures.slice(0, 3)) {
       expect(sig).toMatch(/^t=\d+,v1=[0-9a-f]{64}$/);
     }
+  });
+
+  it("⑬ UI surfaces render + account ops: admin console, pricing/docs, zone export, bulk records, decommission guard", async () => {
+    // admin still logged in from ⑪ — SSR shells
+    for (const p of ["/login", "/pricing", "/docs/faq", "/docs/transfer-policy", "/admin", "/", "/dashboard"]) {
+      const page = await call(app, env, p);
+      expect(page.status).toBe(200);
+    }
+    // restore u3 (unban is the transactional inverse) so the public feed has an active registration
+    const users2 = await call(app, env, "/api/admin/users");
+    const u3row = (users2.body.data as { users: { id: string; email: string }[] }).users.find((u) => u.email === "u3@portal.test")!;
+    const unban = await call(app, env, `/api/admin/users/${u3row.id}/unban`, jsonInit({ confirm: true }));
+    expect(unban.status).toBe(200);
+    const landing = await raw(app, env, "/");
+    expect(landing.text).toContain("Recent registrations");
+    expect(landing.text).toContain("m***.example.org");
+
+    // admin: orders list + reserved labels + suffix toggle round-trip
+    const orders = await call(app, env, "/api/admin/orders");
+    expect(orders.status).toBe(200);
+    expect((orders.body.data as { orders: unknown[] }).orders.length).toBeGreaterThan(0);
+    const rsv = await call(app, env, "/api/admin/reserved-labels", jsonInit({ label: "e2elocked", etld: "example.org", reason: "e2e" }));
+    expect(rsv.status).toBe(201);
+    const off = await call(app, env, "/api/admin/suffixes/example.org/enabled", jsonInit({ enabled: false }));
+    expect(off.status).toBe(200);
+    const offList = await call(app, env, "/api/public/suffixes");
+    expect((offList.body.data as { suffixes: { enabled: boolean }[] }).suffixes[0]!.enabled).toBe(false);
+    await call(app, env, "/api/admin/suffixes/example.org/enabled", jsonInit({ enabled: true }));
+
+    // switch to u3 (existing user — no invite needed to log back in)
+    await signout(app, env);
+    await loginAs(app, env, "u3");
+
+    // decommission guard: u3 still owns myapp.example.org
+    const dec = await call(app, env, "/api/me/decommission", jsonInit({ confirm: true }));
+    expect(dec.status).toBe(409);
+    expect(dec.body.error).toMatchObject({ code: "decommission_blocked" });
+
+    // zone-file export + bulk disable via the console APIs
+    const rec = await call(app, env, "/api/me/domains/myapp.example.org/records", jsonInit({ type: "A", name: "bulk1", content: "9.9.9.9", ttl: 3600 }));
+    expect(rec.status).toBe(201);
+    const recId = (rec.body.data as { id: string }).id;
+    const bulk = await call(app, env, "/api/me/domains/myapp.example.org/records/bulk", jsonInit({ action: "disable", ids: [recId] }));
+    expect(bulk.status).toBe(200);
+    expect((bulk.body.data as { affected: number }).affected).toBe(1);
+    const recList = await call(app, env, "/api/me/domains/myapp.example.org/records");
+    const disabledRow = (recList.body.data as { records: { id: string; disabled: boolean }[] }).records.find((r) => r.id === recId);
+    expect(disabledRow?.disabled).toBe(true);
+    const zoneFile = await raw(app, env, "/api/me/domains/myapp.example.org/records/export");
+    expect(zoneFile.status).toBe(200);
+    expect(zoneFile.text).toContain("; disabled:");
+
+    // bindings list + CSRF mitigation: mutation without JSON content-type is rejected
+    const bindings = await call(app, env, "/api/me/bindings");
+    expect(bindings.status).toBe(200);
+    expect((bindings.body.data as { bindings: { provider: string }[] }).bindings.length).toBe(1);
+    const noJson = await call(app, env, "/api/me/holders", { method: "POST", headers: { "content-type": "text/plain" }, body: "{}" });
+    expect(noJson.status).toBe(400);
+    expect(noJson.body.error).toMatchObject({ code: "bad_request" });
   });
 });

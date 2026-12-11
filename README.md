@@ -36,12 +36,12 @@ Modular development (mirroring Laravel's modular partitioning): `auth / users / 
 ```bash
 pnpm install                # deps (approve native builds if prompted: better-sqlite3 / esbuild / workerd)
 npx drizzle-kit generate    # only when you change src/db/schema.ts (migrations snapshot)
-npx vitest run              # 33 tests: unit + guard + 12-step e2e smoke (Node, no workerd needed)
+npx vitest run              # 34 tests: unit + guard + 13-step e2e smoke (Node, no workerd needed)
 npx tsc --noEmit && npx eslint src test
 npx wrangler deploy         # real deploy: set D1/KV bindings in wrangler.toml first
 ```
 
-The e2e smoke boots the entire portal in Node (better-sqlite3 with the same migrations + a Map-backed KV; the registry gateway and OAuth providers are stubbed behind a fetch router) and drives every flow over real HTTP — first-run wizard → seeded super_admin → suffix pricing → invite signup → domain registration → DNS → webhook mirror → transfer → ban cascade → audit trail.
+The e2e smoke boots the entire portal in Node (better-sqlite3 with the same migrations + a Map-backed KV; the registry gateway and OAuth providers are stubbed behind a fetch router) and drives every flow over real HTTP — first-run wizard → seeded super_admin → suffix pricing → invite signup → domain registration → DNS → webhook mirror → transfer → ban cascade → audit → UI surfaces (user console / admin console / pricing / docs) + account operations (zone export, bulk records, decommission guard, CSRF mitigation).
 
 ## Docs
 

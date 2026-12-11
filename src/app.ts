@@ -137,7 +137,16 @@ export async function buildServices(env: Env): Promise<Services> {
     turnstileVerifier: env.TURNSTILE_SECRET ? new CloudflareTurnstile(env.TURNSTILE_SECRET) : turnstileDisabled,
   });
   const auth = createAuthService(db, { bus, users, invites, audit });
-  const admin = createAdminService(db, { bus, users, invites, points, gateway, audit, sessions: auth.sessions });
+  const admin = createAdminService(db, {
+    bus,
+    users,
+    invites,
+    points,
+    gateway,
+    audit,
+    sessions: auth.sessions,
+    suffixes: { addReserved: suffixes.addReserved, removeReserved: suffixes.removeReserved, setEnabled: suffixes.setEnabled },
+  });
   const webhook = createWebhookService(db, bus);
 
   const oauthProviders: OAuthProvider[] = [];
@@ -203,14 +212,29 @@ export function createApp(): App {
     c.set("locale", detectLocale(c.req.header("accept-language")));
     c.set("cache", s.cache);
     c.set("bus", s.bus);
+    c.set("turnstileVerifier", s.turnstileVerifier);
     await next();
+  });
+
+  // CSRF mitigation (docs/PLAN.md §6): state-changing /api requests must be
+  // JSON — cross-site form posts cannot set this content type. Signout is
+  // exempt (idempotent logout, safe from CSRF by construction).
+  app.use("*", async (c, next) => {
+    const method = c.req.method.toUpperCase();
+    const path = new URL(c.req.url).pathname;
+    if (path.startsWith("/api/") && ["POST", "PATCH", "PUT", "DELETE"].includes(method) && path !== "/api/auth/signout") {
+      if ((c.req.header("content-type") ?? "").toLowerCase().split(";")[0] !== "application/json") {
+        return fail(c, new AppError("bad_request", "content-type must be application/json"));
+      }
+    }
+    return next();
   });
 
   // first-run gate: wizard routes + auth + internal stay reachable; everything
   // else renders the maintenance notice until the wizard completes
   app.use("*", async (c, next) => {
     const path = new URL(c.req.url).pathname;
-    if (path.startsWith("/setup") || path.startsWith("/auth") || path.startsWith("/internal") || path.startsWith("/api/setup") || path.startsWith("/api/auth") || path.startsWith("/api/me")) {
+    if (path === "/login" || path.startsWith("/setup") || path.startsWith("/auth") || path.startsWith("/internal") || path.startsWith("/api/setup") || path.startsWith("/api/auth") || path.startsWith("/api/me")) {
       return next();
     }
     const s = await buildServices(c.env);

@@ -3,6 +3,7 @@
 import type { App } from "../core/kernel";
 import { requireUser } from "../core/kernel";
 import { ok } from "../core/response";
+import { AppError } from "../core/exceptions";
 import { buildServices } from "../app";
 import { domainRegisterSchema, domainRenewSchema, domainReleaseSchema, domainListSchema } from "../modules/domains/service";
 import { holderCreateSchema, holderFieldsSchema } from "../modules/holders/service";
@@ -138,6 +139,21 @@ export function mountDashboardRoutes(app: App): void {
   app.get("/api/me/domains/:fqdn/zone-status", requireUser, async (c) => {
     const s = await buildServices(c.env);
     return ok(c, await s.dns.pollZoneStatus(c.get("user")!.id, c.req.param("fqdn")));
+  });
+
+  /** BIND zone-file export (text/plain). */
+  app.get("/api/me/domains/:fqdn/records/export", requireUser, async (c) => {
+    const s = await buildServices(c.env);
+    const text = await s.dns.exportZoneFile(c.get("user")!.id, c.req.param("fqdn"));
+    return new Response(text, { status: 200, headers: { "content-type": "text/plain; charset=utf-8", "content-disposition": `attachment; filename="${c.req.param("fqdn")}.zone"` } });
+  });
+
+  /** Bulk enable/disable/delete of selected records (docs/PLAN.md §3-1). */
+  app.post("/api/me/domains/:fqdn/records/bulk", requireUser, async (c) => {
+    const s = await buildServices(c.env);
+    const body = (await json(c)) as { action?: "enable" | "disable" | "delete"; ids?: string[] };
+    if (!body.action || !Array.isArray(body.ids)) throw new AppError("bad_request", "action and ids are required");
+    return ok(c, await s.dns.bulkRecords(c.get("user")!.id, c.req.param("fqdn"), body.action, body.ids));
   });
 
   /* ----------------------------- transfers ----------------------------- */

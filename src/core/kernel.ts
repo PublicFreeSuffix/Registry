@@ -27,6 +27,8 @@ export interface AppVars {
   locale: "en" | "zh";
   cache: Cache;
   bus: EventBus;
+  /** bound per-env (Cloudflare siteverify when TURNSTILE_SECRET is set, no-op otherwise) */
+  turnstileVerifier: { verify(token: string | undefined, ip: string | null): Promise<boolean> } | null;
 }
 
 export type HonoEnv = { Bindings: Env; Variables: AppVars };

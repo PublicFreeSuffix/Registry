@@ -64,6 +64,7 @@ export function createHoldersService(db: DbLike) {
     },
 
     async create(userId: string, input: z.infer<typeof holderCreateSchema>): Promise<HolderRow> {
+      await assertLabelFree(db, userId, input.label, null);
       const isDefault = input.isDefault ?? (await this.listForUser(userId)).length === 0;
       if (isDefault) await db.update(contacts).set({ isDefault: false, updatedAt: Date.now() }).where(eq(contacts.userId, userId));
       const [row] = await db
@@ -90,6 +91,7 @@ export function createHoldersService(db: DbLike) {
     },
 
     async update(userId: string, id: string, input: Partial<z.infer<typeof holderFieldsSchema>>): Promise<HolderRow> {
+      if (input.label !== undefined) await assertLabelFree(db, userId, input.label, id);
       const [row] = await db
         .update(contacts)
         .set({
@@ -151,6 +153,16 @@ export function createHoldersService(db: DbLike) {
 }
 
 export type HoldersService = ReturnType<typeof createHoldersService>;
+
+/** Label uniqueness per user (docs/PLAN.md §5). */
+async function assertLabelFree(db: DbLike, userId: string, label: string, exceptId: string | null): Promise<void> {
+  const [row] = await db
+    .select({ id: contacts.id })
+    .from(contacts)
+    .where(and(eq(contacts.userId, userId), sql`lower(${contacts.label}) = ${label.toLowerCase()}`))
+    .limit(1);
+  if (row && row.id !== exceptId) throw new AppError("holder_label_taken", `holder label "${label}" already in use`);
+}
 
 type ContactDbRow = typeof contacts.$inferSelect;
 

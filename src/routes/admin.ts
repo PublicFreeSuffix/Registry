@@ -3,7 +3,9 @@
 import type { App } from "../core/kernel";
 import { requireAdmin, requireSuperAdmin } from "../core/kernel";
 import { ok } from "../core/response";
+import { AppError } from "../core/exceptions";
 import { buildServices } from "../app";
+import { renderAdminPage } from "../views/admin";
 import { banReasonSchema, pointsAdjustSchema } from "../modules/admin/service";
 
 async function json(c: { req: { json(): Promise<unknown> } }): Promise<unknown> {
@@ -11,6 +13,22 @@ async function json(c: { req: { json(): Promise<unknown> } }): Promise<unknown> 
 }
 
 export function mountAdminRoutes(app: App): void {
+  /** Admin console (SSR shell; data through the JSON APIs below). */
+  app.get("/admin", requireAdmin, async (c) => {
+    const s = await buildServices(c.env);
+    const user = c.get("user")!;
+    const brand = (await s.settings.get("brand.name" as never)) ?? "Registry";
+    const suffixes = await s.suffixes.listAll();
+    return c.html(
+      renderAdminPage({
+        brand,
+        locale: c.get("locale"),
+        user: { email: user.email, role: user.role },
+        suffixes: suffixes.map((x) => ({ etld: x.etld, enabled: x.enabled })),
+      }),
+    );
+  });
+
   /* -------------------------------- users -------------------------------- */
 
   app.get("/api/admin/users", requireAdmin, async (c) => {
@@ -129,5 +147,56 @@ export function mountAdminRoutes(app: App): void {
   app.get("/api/admin/audit", requireAdmin, async (c) => {
     const s = await buildServices(c.env);
     return ok(c, await s.audit.list({ targetType: c.req.query("targetType") ?? undefined, targetId: c.req.query("targetId") ?? undefined, cursor: c.req.query("cursor") ?? undefined }));
+  });
+
+  /* ------------------------- orders / holders / suffix ops ------------------------- */
+
+  app.get("/api/admin/orders", requireAdmin, async (c) => {
+    const s = await buildServices(c.env);
+    return ok(c, { orders: await s.admin.listOrders({ status: c.req.query("status") ?? undefined, kind: c.req.query("kind") ?? undefined }) });
+  });
+
+  app.get("/api/admin/holders", requireAdmin, async (c) => {
+    const s = await buildServices(c.env);
+    return ok(c, { holders: await s.admin.listHolders({ userId: c.req.query("userId") ?? undefined }) });
+  });
+
+  app.post("/api/admin/reserved-labels", requireAdmin, async (c) => {
+    const s = await buildServices(c.env);
+    const body = (await json(c)) as { label?: string; etld?: string | null; reason?: string };
+    if (!body.label || !body.reason) throw new AppError("bad_request", "label and reason are required");
+    await s.admin.addReservedLabel(c.get("user")!.id, { label: body.label, etld: body.etld ?? null, reason: body.reason });
+    return ok(c, { ok: true }, 201);
+  });
+
+  app.post("/api/admin/reserved-labels/remove", requireAdmin, async (c) => {
+    const s = await buildServices(c.env);
+    const body = (await json(c)) as { label?: string; etld?: string | null };
+    if (!body.label) throw new AppError("bad_request", "label required");
+    await s.admin.removeReservedLabel(c.get("user")!.id, body.label, body.etld ?? null);
+    return ok(c, { ok: true });
+  });
+
+  app.post("/api/admin/suffixes/:etld/enabled", requireAdmin, async (c) => {
+    const s = await buildServices(c.env);
+    const body = (await json(c)) as { enabled?: boolean };
+    await s.admin.setSuffixEnabled(c.get("user")!.id, c.req.param("etld"), body.enabled === true);
+    return ok(c, { ok: true });
+  });
+
+  /** Admin manual renew/release on behalf of a user (audited; no points movement). */
+  app.post("/api/admin/domains/renew", requireAdmin, async (c) => {
+    const s = await buildServices(c.env);
+    const body = (await json(c)) as { fqdn?: string; months?: number };
+    if (!body.fqdn) throw new AppError("bad_request", "fqdn required");
+    return ok(c, await s.admin.adminRenew(c.get("user")!.id, body.fqdn, Number(body.months ?? 12)));
+  });
+
+  app.post("/api/admin/domains/release", requireAdmin, async (c) => {
+    const s = await buildServices(c.env);
+    const body = (await json(c)) as { fqdn?: string };
+    if (!body.fqdn) throw new AppError("bad_request", "fqdn required");
+    await s.admin.adminRelease(c.get("user")!.id, body.fqdn);
+    return ok(c, { ok: true });
   });
 }

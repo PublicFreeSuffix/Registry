@@ -46,7 +46,8 @@ RegistryPortal/
 │   │   ├── settings/          #   settings single source + Setup Wizard
 │   │   └── audit/             #   audit log (append-only)
 │   ├── routes/                # thin HTTP handlers grouped by surface (public/auth/dashboard/admin/internal/setup)
-│   ├── pages.ts               # SSR pages (landing/dashboard/setup; geotrus design tokens)
+│   ├── views/                 # SSR page shells for the user console / admin console / pricing / docs (DOM-built client JS, no raw-HTML user data)
+│   ├── pages.ts               # SSR pages (landing/setup; geotrus design tokens)
 │   ├── ui.ts                  # layout/i18n/tokens shared by SSR
 │   ├── helpers/               # generic helpers (id / hmac / time — stateless, no IO side effects)
 │   ├── jobs/                  # Cron entries + queue workers (reconciliation / sweep / timeout reclaim)
@@ -116,7 +117,7 @@ HTTP handlers live centrally in `src/routes/<surface>.ts` and stay thin: parse (
 - vitest; three kinds of tests:
   - **Unit tests**: Service/pure-function behavior (points ledger, gateway signing/idempotency, BIND-lite parser);
   - **Guard tests**: string-anchor assertions against source code (compile-time sentinels for the architectural invariants) — e.g. assert route files contain no direct `db.` queries, points balance only flows through the ledger entry point, no `fetch(` outside the gateway module, transfers convey through `domain.contact.rebind`. **When the architecture gets broken, guard tests go red before humans notice.**
-  - **e2e smoke** (test/e2e.smoke.test.ts): the full portal boots in Node (better-sqlite3 + Map-KV, stubbed gateway/OAuth via a fetch router) and every flow is driven over real HTTP — wizard gate → seeded admin → setup → pricing → invite signup → register → DNS → webhook → transfer → ban cascade → audit.
+  - **e2e smoke** (test/e2e.smoke.test.ts): the full portal boots in Node (better-sqlite3 + Map-KV, stubbed gateway/OAuth via a fetch router) and every flow is driven over real HTTP — wizard gate → seeded admin → setup → pricing → invite signup → register → DNS → webhook → transfer → ban cascade → audit → UI surfaces (console/admin/pricing/docs) + account ops (zone export / bulk records / decommission guard / CSRF mitigation).
 - Changes to shared layers (`core/`) must run the full test suite; business-module changes run their own module + guards.
 - CI (after M1): lint + test + tsc --noEmit in parallel, build serially last.
 
@@ -128,8 +129,8 @@ HTTP handlers live centrally in `src/routes/<surface>.ts` and stay thin: parse (
 
 ## 9. Milestones & current status
 
-- Status: **M1–M5 implemented** (2026-12-11): auth (first-run super_admin bootstrap + invite gate), points ledger (signup grant + mutual invite rewards), suffix catalog mirror (portal price-authoritative), holders/domains/DNS (order machine + webhook mirror + reconciliation), admin surface (ban cascade / adjustments / audit), intra-portal transfers (registry `domain.contact.rebind` conveyance), Setup Wizard (six steps + gateway test connection + initial catalog sync), e2e smoke (12-step full-flow over real HTTP).
-- Verification chain: `npx tsc --noEmit` + `npx eslint src test` + `npx vitest run` (33 tests: unit + guard + e2e smoke) — all green before merging.
+- Status: **M1–M5 implemented** (2026-12-11): auth (first-run super_admin bootstrap + invite gate + Turnstile-gated login), points ledger (signup grant + mutual invite rewards), suffix catalog mirror (portal price-authoritative + 24h cron sync), holders/domains/DNS (order machine + webhook mirror + 6h reconciliation cron), admin surface (ban cascade / adjustments / audit / orders / holders / reserved labels / suffix toggle / manual renew-release), intra-portal transfers (registry `domain.contact.rebind` conveyance), Setup Wizard (six steps + gateway test connection + initial catalog sync), full user console + admin console UI (DOM-built client JS, XSS-by-construction), account center (sessions / points history / invites / OAuth bindings / decommission), visitor pricing + whitelabel docs pages + recent-registrations feed, e2e smoke (13-step full-flow over real HTTP).
+- Verification chain: `npx tsc --noEmit` + `npx eslint src test` + `npx vitest run` (34 tests: unit + guard + e2e smoke) — all green before merging.
 - The second-round registry integration gap analysis (5 new integrations: `suffix.catalog` / `domain.list` / `domain.contact.rebind` / `domain.suspend.set` / availability expansion) is in `docs/PLAN.md` §9 — implemented on both sides (portal consumes all five; registry gateway ships 31 actions).
 
 ## 10. Working discipline for AI coding assistants
