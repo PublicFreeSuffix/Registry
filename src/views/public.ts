@@ -1,10 +1,10 @@
 /**
  * src/views/public.ts — visitor SSR pages: pricing table + whitelabel docs
  * (FAQ / Terms / Privacy / WHOIS policy / Transfer policy, {brand}-replaced).
- * Static, edge-friendly, fully escaped (ui.ts esc()).
+ * Composed from the ui.ts component kit; fully escaped; edge-friendly.
  */
 
-import { esc, layout, type Locale, type Dict } from "../ui";
+import { esc, layout, type Locale, type Dict, card, tableWrap, segmentedTabs, banner } from "../ui";
 
 export interface PricingData {
   brand: string;
@@ -14,19 +14,30 @@ export interface PricingData {
   suffixes: { etld: string; enabled: boolean; priceTiers: { years: number; price: number }[]; premiumPriceTiers: { maxLen: number; price: number }[]; minLabelLength: number; maxLabelLength: number; idnRegistrationEnabled: boolean; dnssecEnabled: boolean; perUserCap: number | null }[];
 }
 
+function pill(label: string, ok: boolean): string {
+  return `<span class="badge-${ok ? "ok" : "bad"}">${esc(label)}</span>`;
+}
+
 export function renderPricingPage(d: PricingData): string {
   const rows = d.suffixes
     .map((s) => {
       const tiers = s.priceTiers.map((p) => `${p.years}y · ${p.price} pts`).join(" / ") || "—";
       const prem = s.premiumPriceTiers.map((p) => `≤${p.maxLen} chars · ${p.price} pts`).join(" / ");
-      const idn = s.idnRegistrationEnabled ? "yes" : "no";
-      return `<tr><td class="chip">.${esc(s.etld)}</td><td>${esc(tiers)}</td><td>${esc(prem || "—")}</td><td>${s.minLabelLength}–${s.maxLabelLength}</td><td>${idn}</td><td>${s.dnssecEnabled ? "yes" : "no"}</td><td>${s.enabled ? '<span class="badge-ok">open</span>' : '<span class="badge-bad">closed</span>'}</td></tr>`;
+      return `<tr><td><span class="chip">.${esc(s.etld)}</span></td><td>${esc(tiers)}</td><td>${esc(prem || "—")}</td><td>${s.minLabelLength}–${s.maxLabelLength}</td><td>${pill(s.idnRegistrationEnabled ? "IDN" : "no IDN", s.idnRegistrationEnabled)}</td><td>${pill(s.dnssecEnabled ? "DNSSEC" : "no DNSSEC", s.dnssecEnabled)}</td><td>${pill(s.enabled ? "open" : "closed", s.enabled)}</td></tr>`;
     })
     .join("");
+  const table = d.suffixes.length
+    ? tableWrap(
+        "pricingTable",
+        `<tr><th>suffix</th><th>standard tiers</th><th>premium</th><th>label length</th><th>IDN</th><th>DNSSEC</th><th></th></tr>${rows}`,
+      )
+    : banner("pricingEmpty", "info", "No suffixes published yet — the registry catalog has not been synced.");
   const body = `<h1>Pricing</h1>
-<div class="card"><p class="muted">All prices are in portal points; premium tiers override by unicode label length. The portal is price-authoritative (docs/PLAN.md §9.1).</p>
-<table><tr><th>suffix</th><th>standard tiers</th><th>premium</th><th>label length</th><th>IDN</th><th>DNSSEC</th><th></th></tr>${rows}</table></div>`;
-  return layout({ brand: d.brand, locale: d.locale, body, nav: navFor(d) });
+${card(
+  `${table}`,
+  { sub: "All prices are in portal points; premium tiers override by unicode label length. The portal is price-authoritative (docs/PLAN.md §9.1)." },
+)}`;
+  return layout({ brand: d.brand, locale: d.locale, body, nav: navFor(d), title: "Pricing" });
 }
 
 export const DOC_SLUGS = ["faq", "terms", "privacy", "whois-policy", "transfer-policy"] as const;
@@ -60,10 +71,16 @@ function docBody(slug: DocSlug, brand: string): string {
 }
 
 export function renderDocsPage(d: { brand: string; locale: Locale; dict: Dict | null; user: { id: string; role: string } | null; slug: DocSlug }): string {
-  const links = DOC_SLUGS.map((s) => `<a href="/docs/${s}" style="margin-right:14px${s === d.slug ? ";font-weight:700" : ""}">${esc(DOC_TITLES[s])}</a>`).join("");
+  const tabs = `<div id="tabs">${DOC_SLUGS.map(
+    (s) =>
+      s === d.slug
+        ? `<a class="tab active" href="/docs/${s}" aria-current="page">${esc(DOC_TITLES[s])}</a>`
+        : `<a class="tab" href="/docs/${s}">${esc(DOC_TITLES[s])}</a>`,
+  ).join("")}</div>`;
   const body = `<h1>${esc(DOC_TITLES[d.slug])}</h1>
-<div class="card"><p>${links}</p><hr style="border:0;border-top:1px solid var(--border)">${docBody(d.slug, d.brand)}</div>`;
-  return layout({ brand: d.brand, locale: d.locale, body, nav: navFor(d) });
+${tabs}
+${card(`<article style="max-width:70ch">${docBody(d.slug, d.brand)}</article>`)}`;
+  return layout({ brand: d.brand, locale: d.locale, body, nav: navFor(d), title: DOC_TITLES[d.slug] });
 }
 
 function navFor(d: { brand: string; locale: Locale; dict: Dict | null; user: { id: string; role: string } | null }): string {

@@ -1,10 +1,12 @@
 /**
- * src/pages.ts — SSR pages (landing / dashboard / setup). Auto-escaping via
- * esc(); geotrus tokens; en/zh; {brand} whitelabel. Pages are read-only
- * views — mutations go through the JSON API (fetch snippets inline).
+ * src/pages.ts — SSR pages (landing / setup wizard). Composed from the
+ * ui.ts component kit; auto-escaping via esc(); en/zh; {brand} whitelabel.
+ * Pages are read-only views — mutations go through the JSON API.
+ * (Legacy renderDashboardPage removed: the console in views/console.ts
+ * replaced it; pages keep no fetch surface beyond the landing search.)
  */
 
-import { esc, layout, type Locale, type Dict } from "./ui";
+import { esc, layout, type Locale, type Dict, card, field, btn, banner, statCard, tableWrap } from "./ui";
 import type { SessionUser } from "./core/kernel";
 
 export interface LandingData {
@@ -18,109 +20,170 @@ export interface LandingData {
 }
 
 export function renderLandingPage(d: LandingData): string {
-  const t = d.dict ?? { tagline: "", search: "", check: "", available: "", taken: "", reserved: "", setupRequired: "First-run setup in progress — please come back shortly." };
+  const t = d.dict ?? {
+    tagline: "",
+    search: "Find your domain",
+    check: "Check",
+    available: "available",
+    taken: "taken",
+    reserved: "reserved",
+    setupRequired: "First-run setup in progress — please come back shortly.",
+    myDomains: "My domains",
+    recentRegistrations: "Recent registrations",
+  };
   const suffixRows = d.suffixes
     .map((s) => {
       const p1 = s.priceTiers.find((p) => p.years === 1);
-      return `<tr><td class="chip">${esc(s.etld)}</td><td>${p1 ? `${p1.price} pts` : "—"}</td><td>${s.enabled ? `<span class="badge-ok">${""}</span> ok` : '<span class="badge-bad">off</span>'}</td></tr>`;
+      const status = s.enabled ? `<span class="badge-ok">open</span>` : `<span class="badge-bad">off</span>`;
+      return `<tr><td><span class="chip">.${esc(s.etld)}</span></td><td>${p1 ? `${p1.price} pts` : "—"}</td><td>${status}</td></tr>`;
     })
     .join("");
   const nav = d.user
-    ? `<a href="/">${esc(d.brand)}</a><a href="/pricing">Pricing</a><a href="/docs/faq">Docs</a><a href="/dashboard">${esc(d.dict?.dashboard ?? "Dashboard")}</a><form method="post" action="/api/auth/signout" style="display:inline"><button class="btn">${esc(d.dict?.signOut ?? "Sign out")}</button></form>`
+    ? `<a href="/">${esc(d.brand)}</a><a href="/pricing">Pricing</a><a href="/docs/faq">Docs</a><a href="/dashboard">${esc(d.dict?.dashboard ?? "Dashboard")}</a><form method="post" action="/api/auth/signout"><button class="sm">${esc(d.dict?.signOut ?? "Sign out")}</button></form>`
     : `<a href="/">${esc(d.brand)}</a><a href="/pricing">Pricing</a><a href="/docs/faq">Docs</a><a href="/login">${esc(d.dict?.signIn ?? "Sign in")}</a>`;
   const feed =
     d.stats && d.stats.registrations.length > 0
-      ? `<div class="card"><h2>Recent registrations</h2><table>${d.stats.registrations
-          .map((r) => `<tr><td class="chip">${esc(r.fqdn)}</td><td class="muted">${new Date(r.registeredAt).toISOString().slice(0, 10)}</td></tr>`)
-          .join("")}</table></div>`
+      ? card(
+          tableWrap(
+            "recentTable",
+            d.stats.registrations
+              .map((r) => `<tr><td><span class="chip">${esc(r.fqdn)}</span></td><td class="muted">${new Date(r.registeredAt).toISOString().slice(0, 10)}</td></tr>`)
+              .join(""),
+          ),
+          { title: t.recentRegistrations },
+        )
       : "";
   const body = d.setupMode
-    ? `<div class="card"><h1>Setup in progress</h1><p class="muted">${esc(t.setupRequired ?? "")}</p></div>`
-    : `<div class="card"><h1>${esc(t.search)}</h1>
-      <div class="stats" id="searchRow">
-        <input id="label" placeholder="example" style="flex:1">
-        <select id="suffix">${d.suffixes.filter((s) => s.enabled).map((s) => `<option>${esc(s.etld)}</option>`).join("")}</select>
-        <button onclick="doCheck()">${esc(t.check)}</button>
-      </div>
-      <p id="result" class="muted"></p></div>
-<div class="card"><h2>Suffixes &amp; pricing</h2><table><tr><th>etld</th><th>1 year</th><th></th></tr>${suffixRows}</table></div>
-${d.stats ? `<div class="stats"><div class="stat"><b>${d.stats.domains}</b>domains</div><div class="stat"><b>${d.stats.suffixes}</b>suffixes</div></div>` : ""}
+    ? card(`<p class="muted">${esc(t.setupRequired ?? "")}</p>`, { title: "Setup in progress" })
+    : `<div class="hero">
+      <h1>${esc(t.search)}</h1>
+      <p class="sub">${esc(t.tagline)}</p>
+      <form class="searchbar" id="searchForm" onsubmit="return doCheck(event)">
+        <input id="label" placeholder="example" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="domain name">
+        <select id="suffix" aria-label="suffix">${d.suffixes.filter((s) => s.enabled).map((s) => `<option>${esc(s.etld)}</option>`).join("")}</select>
+        <button type="submit" class="primary">${esc(t.check)}</button>
+      </form>
+      ${banner("result", "info")}
+    </div>
+${d.suffixes.length ? card(tableWrap("suffixTable", `<tr><th>suffix</th><th>1 year</th><th></th></tr>${suffixRows}`), { title: "Suffixes & pricing", sub: "Full tiers and premium pricing on the pricing page." }) : ""}
+${d.stats ? `<div class="stats">${statCard(String(d.stats.domains), "domains")}${statCard(String(d.stats.suffixes), "suffixes")}</div>` : ""}
 ${feed}
 <script>
-async function doCheck() {
-  const label = document.getElementById('label').value.trim();
-  const suffix = document.getElementById('suffix').value;
-  const res = await fetch('/api/public/availability', { method: 'POST', headers: {'content-type':'application/json'}, body: JSON.stringify({ label, suffix }) });
-  const j = await res.json();
-  const r = document.getElementById('result');
-  if (!j.ok) { r.textContent = j.error.code; return; }
-  r.textContent = j.data.fqdnUnicode + ' — ' + (j.data.available ? 'available' + (j.data.premium ? ' (premium)' : '') : j.data.reason ?? 'taken');
-}
-</script>`;
-  return layout({ brand: d.brand, locale: d.locale, body, nav });
-}
-
-export function renderDashboardPage(d: { brand: string; locale: Locale; user: SessionUser; dict: Dict; balance: number; domains: { fqdn: string; status: string; expiresAt: number | null; handle: string | null }[]; holders: { label: string; email: string }[] }): string {
-  const t = d.dict;
-  const rows = d.domains
-    .map(
-      (x) => `<tr><td class="chip">${esc(x.fqdn)}</td><td>${esc(x.status)}</td><td>${x.expiresAt ? new Date(x.expiresAt).toISOString().slice(0, 10) : "—"}</td>
-      <td><button onclick="doRenew('${esc(x.fqdn)}')">${esc(t.renew)}</button> <button onclick="doRelease('${esc(x.fqdn)}')">${esc(t.release)}</button></td></tr>`,
-    )
-    .join("");
-  const holderRows = d.holders.map((h) => `<tr><td>${esc(h.label)}</td><td>${esc(h.email)}</td></tr>`).join("");
-  const nav = `<a href="/">${esc(d.brand)}</a><a href="/dashboard">${esc(t.dashboard)}</a><form method="post" action="/api/auth/signout" style="display:inline"><button class="btn">${esc(t.signOut)}</button></form>`;
-  const body = `<div class="stats"><div class="stat"><b>${d.balance}</b>${esc(t.points)} ${esc(t.balance)}</div><div class="stat"><b>${d.domains.length}</b>${esc(t.myDomains)}</div></div>
-<div class="card"><h2>${esc(t.myDomains)}</h2><table><tr><th>fqdn</th><th>${esc(t.status)}</th><th>${esc(t.expires)}</th><th></th></tr>${rows}</table></div>
-<div class="card"><h2>${esc(t.holders)}</h2><table><tr><th>label</th><th>email</th></tr>${holderRows}</table></div>
-<script>
-async function doRenew(fqdn) {
-  const months = Number(prompt('months (1..36)', '12'));
-  const res = await fetch('/api/me/domains/renew', { method: 'POST', headers: {'content-type':'application/json'}, body: JSON.stringify({ fqdn, months }) });
-  const j = await res.json(); location.reload();
-  if (!j.ok) alert(j.error.code);
-}
-async function doRelease(fqdn) {
-  if (!confirm('Release ' + fqdn + '? The name cannot be re-registered by anyone for 365 days.')) return;
-  const res = await fetch('/api/me/domains/release', { method: 'POST', headers: {'content-type':'application/json'}, body: JSON.stringify({ fqdn }) });
-  const j = await res.json(); location.reload();
-  if (!j.ok) alert(j.error.code);
-}
-</script>`;
-  return layout({ brand: d.brand, locale: d.locale, body, nav });
-}
-
-export function renderSetupPage(d: { brand: string; locale: Locale; steps: string[] }): string {
-  const steps = ["brand", "contact", "abuse", "forum", "telegram", "seus"];
-  const body = `<h1>First-run setup</h1>
-<div class="card"><p class="muted">completed: ${esc(d.steps.join(", ") || "none")}</p>
-<form onsubmit="return saveStep(event)">
-  <p><label>step</label><select id="step">${steps.map((s) => `<option>${s}</option>`).join("")}</select></p>
-  <p><label>brandName</label><input id="brandName"></p>
-  <p><label>brandCopyright</label><input id="brandCopyright"></p>
-  <p><label>contactEmail</label><input id="contactEmail"></p>
-  <p><label>abuseEmail</label><input id="abuseEmail"></p>
-  <p><label>forumUrl</label><input id="forumUrl"></p>
-  <p><label>telegramUrl</label><input id="telegramUrl"></p>
-  <p><label>gatewayUrl</label><input id="gatewayUrl"></p>
-  <p><label>gatewaySecret (≥32)</label><input id="gatewaySecret" type="password"></p>
-  <p><label>gatewayCallbackSecret (≥32)</label><input id="gatewayCallbackSecret" type="password"></p>
-  <button>save step</button>
-</form></div>
-<script>
-async function saveStep(ev) {
+async function doCheck(ev) {
   ev.preventDefault();
-  const g = (id) => { const v = document.getElementById(id).value.trim(); return v === '' ? undefined : v; };
-  const payload = { step: document.getElementById('step').value };
-  for (const k of ['brandName','brandCopyright','contactEmail','abuseEmail','forumUrl','telegramUrl','gatewayUrl','gatewaySecret','gatewayCallbackSecret']) {
-    const v = g(k); if (v !== undefined) payload[k] = v;
-  }
-  const res = await fetch('/api/setup/step', { method: 'POST', headers: {'content-type':'application/json'}, body: JSON.stringify(payload) });
-  const j = await res.json();
-  if (j.ok && j.data.allDone) { location.href = '/'; return false; }
-  if (!j.ok) alert(j.error.code); else alert('step saved: ' + j.data.completedSteps.join(', '));
+  const label = document.getElementById('label').value.trim().toLowerCase();
+  const suffix = document.getElementById('suffix').value;
+  const r = document.getElementById('result');
+  r.className = 'banner';
+  if (!label) { r.className = 'banner err show'; r.textContent = 'enter a name first'; return false; }
+  try {
+    const res = await fetch('/api/public/availability', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: label, suffix: suffix }) });
+    const j = await res.json();
+    if (!j.ok) { r.className = 'banner err show'; r.textContent = j.error.code; return false; }
+    r.textContent = j.data.fqdnUnicode + ' — ' + (j.data.available ? 'available' + (j.data.premium ? ' (premium)' : '') : (j.data.reason ?? 'taken'));
+    r.className = 'banner ' + (j.data.available ? 'ok' : 'err') + ' show';
+  } catch (e) { r.className = 'banner err show'; r.textContent = 'network error'; }
   return false;
 }
 </script>`;
-  return layout({ brand: d.brand, locale: d.locale, body });
+  return layout({ brand: d.brand, locale: d.locale, body, nav, title: d.brand });
+}
+
+/* ---------------------------- setup wizard ---------------------------- */
+
+const SETUP_STEPS = ["brand", "contact", "abuse", "forum", "telegram", "seus"] as const;
+
+const STEP_META: Record<(typeof SETUP_STEPS)[number], { title: string; hint: string; fields: { id: string; label: string; type?: string; placeholder?: string; hint?: string }[] }> = {
+  brand: {
+    title: "Brand",
+    hint: "Public-facing name shown in the header, docs and mail-free notices.",
+    fields: [
+      { id: "brandName", label: "Brand name", placeholder: "Acme Registry" },
+      { id: "brandCopyright", label: "Copyright line", placeholder: "© Acme" },
+    ],
+  },
+  contact: { title: "Contact", hint: "Shown on public pages for general inquiries.", fields: [{ id: "contactEmail", label: "Contact email", type: "email", placeholder: "hello@example.com" }] },
+  abuse: { title: "Abuse", hint: "Published abuse contact; reports are tracked with hashed reporter IPs.", fields: [{ id: "abuseEmail", label: "Abuse email", type: "email", placeholder: "abuse@example.com" }] },
+  forum: { title: "Forum", hint: "Community link (optional).", fields: [{ id: "forumUrl", label: "Forum URL", type: "url", placeholder: "https://forum.example.com" }] },
+  telegram: { title: "Telegram", hint: "Community link (optional).", fields: [{ id: "telegramUrl", label: "Telegram URL", type: "url", placeholder: "https://t.me/example" }] },
+  seus: {
+    title: "SEUS gateway",
+    hint: "The registry gateway this portal drives. Secrets must be ≥32 chars; both secrets are the portal↔gateway HMAC pair.",
+    fields: [
+      { id: "gatewayUrl", label: "Gateway URL", placeholder: "https://registry.example.com/api/internal/registrar" },
+      { id: "gatewaySecret", label: "Gateway secret", type: "password", hint: "≥32 chars" },
+      { id: "gatewayCallbackSecret", label: "Callback secret", type: "password", hint: "same value as gateway secret in the standard wiring" },
+    ],
+  },
+};
+
+export function renderSetupPage(d: { brand: string; locale: Locale; steps: string[] }): string {
+  const done = new Set(d.steps);
+  const current = SETUP_STEPS.find((s) => !done.has(s)) ?? SETUP_STEPS[0]!;
+  const stepper = SETUP_STEPS.map((s, i) => {
+    const cls = done.has(s) ? "done" : s === current ? "current" : "";
+    const mark = done.has(s) ? "✓" : String(i + 1);
+    return `<div class="step-item ${cls}"><span class="dot">${mark}</span>${esc(STEP_META[s]!.title)}</div>`;
+  }).join("");
+  const stepChips = SETUP_STEPS.map(
+    (s) => `<a class="tab${s === current ? " active" : ""}" href="#step-${s}" data-step="${s}">${esc(STEP_META[s]!.title)}</a>`,
+  ).join("");
+  const sections = SETUP_STEPS.map((s) => {
+    const meta = STEP_META[s]!;
+    const fields = meta.fields
+      .map((f) =>
+        field(
+          f.label,
+          `<input id="${f.id}" type="${f.type ?? "text"}" placeholder="${esc(f.placeholder ?? "")}" ${f.type === "password" ? 'autocomplete="new-password"' : 'autocomplete="off"'} spellcheck="false">`,
+          { forId: f.id, hint: f.hint, wide: (f.type ?? "") === "url" || f.id.startsWith("gateway") },
+        ),
+      )
+      .join("");
+    return `<section id="step-${s}" data-step="${s}" ${s === current ? "" : "hidden"}>
+      <h2>${esc(meta.title)}</h2>
+      <p class="sub">${esc(meta.hint)}</p>
+      <div class="form-grid">${fields}</div>
+      <div class="form-actions">${btn(done.has(s) ? "Save changes" : "Save & continue", { kind: "primary", type: "submit", onclick: "saveStep(event)" })}</div>
+    </section>`;
+  }).join("");
+  const body = `<h1>First-run setup</h1>
+${card(
+  `<div class="steps" role="list">${stepper}</div>`,
+  { sub: "The portal opens to visitors once every step is saved." },
+)}
+<form id="setupForm" onsubmit="return saveStep(event)">
+  <div id="tabs">${stepChips}</div>
+  ${card(sections)}
+</form>
+${banner("setupResult", "info")}
+<script>
+let currentStep = '${current}';
+function showStep(name) {
+  currentStep = name;
+  for (const s of document.querySelectorAll('section[data-step]')) s.hidden = s.dataset.step !== name;
+  for (const c of document.querySelectorAll('#tabs [data-step]')) c.classList.toggle('active', c.dataset.step === name);
+  const firstIncomplete = document.querySelector('.step-item:not(.done)');
+  if (firstIncomplete) firstIncomplete.classList.add('current');
+}
+document.querySelectorAll('#tabs [data-step]').forEach((c) => c.addEventListener('click', (ev) => { ev.preventDefault(); showStep(c.dataset.step); }));
+async function saveStep(ev) {
+  ev.preventDefault();
+  const g = (id) => { const v = document.getElementById(id).value.trim(); return v === '' ? undefined : v; };
+  const payload = { step: currentStep };
+  const META = ${JSON.stringify(SETUP_STEPS.map((s) => [s, STEP_META[s]!.fields]))};
+  for (const [stepKey, fields] of META) {
+    if (stepKey !== currentStep) continue;
+    for (const fld of fields) { const v = g(fld.id); if (v !== undefined) payload[fld.id] = v; }
+  }
+  const res = await fetch('/api/setup/step', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
+  const j = await res.json();
+  const r = document.getElementById('setupResult');
+  if (j.ok && j.data.allDone) { location.href = '/'; return false; }
+  if (!j.ok) { r.className = 'banner err show'; r.textContent = j.error.code + (j.error.message ? ' — ' + j.error.message : ''); return false; }
+  r.className = 'banner ok show'; r.textContent = 'saved ✓';
+  setTimeout(() => location.reload(), 600);
+  return false;
+}
+</script>`;
+  return layout({ brand: d.brand, locale: d.locale, body, nav: `<a href="/">${esc(d.brand)}</a>`, title: "First-run setup" });
 }
