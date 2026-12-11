@@ -17,3 +17,5 @@ data/
 .next/
 next-env.d.ts
 scripts/
+tsconfig.tsbuildinfo
+*.tsbuildinfo
