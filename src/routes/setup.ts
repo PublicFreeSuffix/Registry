@@ -1,8 +1,9 @@
 /** routes/setup — first-run wizard surface (docs/PLAN.md §2.3). */
 
+import { AppError } from "../core/exceptions";
 import type { App } from "../core/kernel";
 import { requireSuperAdmin } from "../core/kernel";
-import { ok } from "../core/response";
+import { fail, ok } from "../core/response";
 import { buildServices } from "../hono-app";
 import { SettingKeys, wizardStepSchema, type WizardStepInput } from "../modules/settings/service";
 
@@ -21,7 +22,9 @@ export function mountSetupRoutes(app: App): void {
       try {
         await probe.suffixCatalog(); // cheap read-only action as the test connection
       } catch {
-        return ok(c, { ok: false, error: { code: "gateway_unreachable", message: "gateway test connection failed" } }, 400);
+        // probe failure must surface as a proper error envelope (fail, not ok)
+        // — otherwise the client can't distinguish it and the wizard resets.
+        return fail(c, new AppError("forbidden", "gateway test connection failed — check the gateway URL (base only, no path) and secret"));
       }
     }
     const res = await s.settings.saveWizardStep(input, c.get("user")!.id);

@@ -41,6 +41,13 @@ export type SettingKey = (typeof SettingKeys)[keyof typeof SettingKeys];
  * telegram → SEUS API. The gateway secret must be ≥32 chars; URLs must be
  * https (forum/telegram are optional but https-only).
  */
+/**
+ * Gateway URL must be https — except loopback http (127.0.0.1/localhost),
+ * which exists solely for local full-chain debugging against a local SEUS dev.
+ */
+const isGatewayUrl = (u: string) =>
+  u.startsWith("https://") || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(u);
+
 export const wizardStepSchema = z.object({
   step: z.enum(["brand", "contact", "abuse", "forum", "telegram", "seus"]),
   brandName: z.string().trim().min(1).max(80).optional(),
@@ -49,7 +56,7 @@ export const wizardStepSchema = z.object({
   abuseEmail: z.string().trim().email().max(320).optional(),
   forumUrl: z.string().trim().url().refine((u) => u.startsWith("https://")).optional().or(z.literal("")),
   telegramUrl: z.string().trim().url().refine((u) => u.startsWith("https://")).optional().or(z.literal("")),
-  gatewayUrl: z.string().trim().url().refine((u) => u.startsWith("https://")).optional(),
+  gatewayUrl: z.string().trim().url().refine(isGatewayUrl).optional(),
   gatewaySecret: z.string().trim().min(32).max(200).optional(),
   gatewayCallbackSecret: z.string().trim().min(32).max(200).optional(),
 });

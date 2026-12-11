@@ -26,10 +26,10 @@ const STEPS: Step[] = [
   {
     key: "seus",
     title: "SEUS gateway",
-    hint: "The registry gateway this portal drives. Secrets must be ≥32 chars; both secrets are the portal↔gateway HMAC pair.",
+    hint: "The registry gateway this portal drives. Enter the gateway base URL (no path — /api/internal/registrar is appended automatically). Secrets must be ≥32 chars; both secrets are the portal↔gateway HMAC pair.",
     fields: [
-      { id: "gatewayUrl", label: "Gateway URL", placeholder: "https://registry.example.com/api/internal/registrar" },
-      { id: "gatewaySecret", label: "Gateway secret", type: "password", hint: "≥32 chars" },
+      { id: "gatewayUrl", label: "Gateway URL", placeholder: "https://s.eus" },
+      { id: "gatewaySecret", label: "Gateway secret", type: "password", hint: "≥32 chars — same as SEUS env REGISTRAR_PORTAL_SECRET" },
       { id: "gatewayCallbackSecret", label: "Callback secret", type: "password", hint: "same value as gateway secret in the standard wiring" },
     ],
   },
