@@ -1,9 +1,11 @@
 @import "tailwindcss";
+@import "tw-animate-css";
 
-@custom-variant dark (&:is(@media (prefers-color-scheme: dark)));
+@custom-variant dark (&:is(.dark *));
 
-/* shadcn-style semantic tokens — neutral base, Apple-ish system blue accent;
-   light and dark both intentionally designed (ui-craft token discipline) */
+/* shadcn semantic tokens — neutral base, Apple-ish system blue accent.
+   .dark class strategy: a tiny inline script in layout.tsx syncs the class
+   with prefers-color-scheme (canonical shadcn dark-mode discipline). */
 :root {
   --radius: 0.625rem;
   --background: #f5f5f7;
@@ -20,14 +22,67 @@
   --muted-foreground: #6e6e73;
   --accent: #e8e8ed;
   --accent-foreground: #1d1d1f;
-  --brand: #0071e3;
-  --brand-foreground: #ffffff;
   --destructive: #d70015;
   --destructive-foreground: #ffffff;
-  --success: #1d8a46;
   --border: rgba(0, 0, 0, 0.09);
   --input: rgba(0, 0, 0, 0.12);
   --ring: rgba(0, 113, 227, 0.35);
+  --chart-1: #0071e3;
+  --chart-2: #1d8a46;
+  --chart-3: #d70015;
+  --chart-4: #b25000;
+  --chart-5: #6e6e73;
+  --sidebar: #f5f5f7;
+  --sidebar-foreground: #1d1d1f;
+  --sidebar-primary: #1d1d1f;
+  --sidebar-primary-foreground: #f9f9f9;
+  --sidebar-accent: #e8e8ed;
+  --sidebar-accent-foreground: #1d1d1f;
+  --sidebar-border: rgba(0, 0, 0, 0.09);
+  --sidebar-ring: rgba(0, 113, 227, 0.35);
+  /* portal extensions */
+  --brand: #0071e3;
+  --brand-foreground: #ffffff;
+  --success: #1d8a46;
+}
+
+.dark {
+  --background: #050506;
+  --foreground: #f5f5f7;
+  --card: #1c1c1e;
+  --card-foreground: #f5f5f7;
+  --popover: #1c1c1e;
+  --popover-foreground: #f5f5f7;
+  --primary: #f5f5f7;
+  --primary-foreground: #1d1d1f;
+  --secondary: #333336;
+  --secondary-foreground: #f5f5f7;
+  --muted: #2c2c2e;
+  --muted-foreground: #98989d;
+  --accent: #333336;
+  --accent-foreground: #f5f5f7;
+  --destructive: #ff453a;
+  --destructive-foreground: #ffffff;
+  --border: rgba(255, 255, 255, 0.11);
+  --input: rgba(255, 255, 255, 0.16);
+  --ring: rgba(10, 132, 255, 0.45);
+  --chart-1: #0a84ff;
+  --chart-2: #30d158;
+  --chart-3: #ff453a;
+  --chart-4: #ff9f0a;
+  --chart-5: #98989d;
+  --sidebar: #0e0e10;
+  --sidebar-foreground: #f5f5f7;
+  --sidebar-primary: #f5f5f7;
+  --sidebar-primary-foreground: #1d1d1f;
+  --sidebar-accent: #333336;
+  --sidebar-accent-foreground: #f5f5f7;
+  --sidebar-border: rgba(255, 255, 255, 0.11);
+  --sidebar-ring: rgba(10, 132, 255, 0.45);
+  /* portal extensions */
+  --brand: #0a84ff;
+  --brand-foreground: #ffffff;
+  --success: #30d158;
 }
 
 @theme inline {
@@ -45,55 +100,51 @@
   --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
-  --color-brand: var(--brand);
-  --color-brand-foreground: var(--brand-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
-  --color-success: var(--success);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  /* portal extensions */
+  --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
+  --color-success: var(--success);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #050506;
-    --foreground: #f5f5f7;
-    --card: #1c1c1e;
-    --card-foreground: #f5f5f7;
-    --popover: #1c1c1e;
-    --popover-foreground: #f5f5f7;
-    --primary: #f5f5f7;
-    --primary-foreground: #1d1d1f;
-    --secondary: #333336;
-    --secondary-foreground: #f5f5f7;
-    --muted: #2c2c2e;
-    --muted-foreground: #98989d;
-    --accent: #333336;
-    --accent-foreground: #f5f5f7;
-    --brand: #0a84ff;
-    --brand-foreground: #ffffff;
-    --destructive: #ff453a;
-    --destructive-foreground: #ffffff;
-    --success: #30d158;
-    --border: rgba(255, 255, 255, 0.11);
-    --input: rgba(255, 255, 255, 0.16);
-    --ring: rgba(10, 132, 255, 0.45);
-  }
-}
-
 @layer base {
   * {
-    @apply border-border;
+    @apply border-border outline-ring/50;
   }
   body {
     @apply bg-background text-foreground antialiased;
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
     font-size: 15px;
     line-height: 1.55;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
   }
 }

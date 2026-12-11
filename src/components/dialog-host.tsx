@@ -1,13 +1,13 @@
 "use client";
 
 /**
- * Promise-based dialog system (replaces alert/confirm/prompt): one radix
+ * Promise-based dialog system (replaces alert/confirm/prompt): one shadcn
  * <Dialog> host + a React context of async helpers. All strings render as
  * text nodes — user-derived data never becomes HTML.
  */
 
 import * as React from "react";
-import { Dialog, DialogContent, DialogBody } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -63,38 +63,40 @@ export function DialogHost({ children }: { children: React.ReactNode }) {
     [open],
   );
 
+  const readInput = () => (document.getElementById("dlg-input") as HTMLInputElement | null)?.value ?? "";
+
   return (
     <DialogCtx.Provider value={api}>
       {children}
       <Dialog open={req !== null} onOpenChange={(o) => { if (!o) finish(req?.kind === "prompt" ? "" : false); }}>
         {req && (
-          <DialogContent onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); finish(req.kind === "prompt" ? (document.getElementById("dlg-input") as HTMLInputElement | null)?.value ?? "" : true); } }}>
-            <DialogBody title={req.title} message={req.message}>
-              {req.kind === "prompt" && (
-                <Input
-                  id="dlg-input"
-                  autoFocus
-                  type={req.type ?? "text"}
-                  placeholder={req.placeholder}
-                  defaultValue={req.value ?? ""}
-                  className="my-2"
-                />
-              )}
-            </DialogBody>
-            <div className="flex border-t">
+          <DialogContent onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); finish(req.kind === "prompt" ? readInput() : true); } }}>
+            <DialogHeader>
+              <DialogTitle>{req.title}</DialogTitle>
+              {req.message && <DialogDescription className="whitespace-pre-wrap">{req.message}</DialogDescription>}
+            </DialogHeader>
+            {req.kind === "prompt" && (
+              <Input
+                id="dlg-input"
+                autoFocus
+                type={req.type ?? "text"}
+                placeholder={req.placeholder}
+                defaultValue={req.value ?? ""}
+              />
+            )}
+            <DialogFooter className="gap-2 sm:justify-end">
               {req.kind !== "alert" && (
-                <Button variant="ghost" className="h-12 flex-1 rounded-none border-r text-brand" onClick={() => finish(req.kind === "prompt" ? "" : false)}>
+                <Button variant="outline" onClick={() => finish(req.kind === "prompt" ? "" : false)}>
                   Cancel
                 </Button>
               )}
               <Button
-                variant={req.kind === "confirm" && req.danger ? "destructive" : "ghost"}
-                className={"h-12 flex-1 rounded-none " + (req.kind === "confirm" && req.danger ? "" : "text-brand font-semibold")}
-                onClick={() => finish(req.kind === "prompt" ? (document.getElementById("dlg-input") as HTMLInputElement | null)?.value ?? "" : true)}
+                variant={req.kind === "confirm" && req.danger ? "destructive" : "brand"}
+                onClick={() => finish(req.kind === "prompt" ? readInput() : true)}
               >
                 {req.okLabel ?? (req.kind === "alert" ? "OK" : "Confirm")}
               </Button>
-            </div>
+            </DialogFooter>
           </DialogContent>
         )}
       </Dialog>

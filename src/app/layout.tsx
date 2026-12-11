@@ -1,23 +1,25 @@
 import type { Metadata } from "next";
-import { Toaster } from "sonner";
 import "./globals.css";
-import { SiteNav } from "@/components/site-nav";
 import { DialogHost } from "@/components/dialog-host";
-import { currentLocale } from "@/lib/server";
+import { Toaster } from "@/components/ui/sonner";
 
 export const metadata: Metadata = {
   title: { default: "Registry", template: "%s — Registry" },
   description: "The whitelabel registry portal",
 };
 
-export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const locale = await currentLocale();
+/** Sync the shadcn `.dark` class with the OS color scheme before paint. */
+const themeInit = `document.documentElement.classList.toggle("dark", window.matchMedia("(prefers-color-scheme: dark)").matches)`;
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang={locale} suppressHydrationWarning>
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeInit }} />
+      </head>
       <body>
-        <SiteNav locale={locale} />
-        <main className="mx-auto max-w-5xl px-5 pb-20 pt-7"><DialogHost>{children}</DialogHost></main>
-        <Toaster position="top-center" theme="system" />
+        <DialogHost>{children}</DialogHost>
+        <Toaster position="top-center" />
       </body>
     </html>
   );
