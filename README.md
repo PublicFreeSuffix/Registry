@@ -3,7 +3,7 @@
 **A whitelabel domain registry portal built to run on Cloudflare Workers.**
 Event-driven, modular, Laravel-inspired layered architecture.
 
-> Status: **planning / pre-M1** (architecture and protocol docs first; the code skeleton lands with M1)
+> Status: **M1–M5 implemented** (full portal code + tests; deployment targets a Cloudflare Workers account via `wrangler deploy`)
 
 ## What is this
 
@@ -29,7 +29,19 @@ Event-driven with Laravel-inspired abstraction layers (see [docs/ARCHITECTURE.md
 - **Repository / Action layering**: all SQL is isolated in repositories, use cases live in Actions/Services, one unified DB helper (transactions, cursor pagination, audit columns)
 - **Job queue abstraction**: D1-backed persistent queue + Cron-driven, swappable driver; **unified helper library** (id / time / retry / hmac / result)
 
-Modular development (mirroring Laravel's modular partitioning): `auth / users / invites / points / domains / dns / gateway / mail / admin / settings / audit` — each module is self-contained with routes + schemas + services + repositories + events + listeners. **Adding a capability = adding files inside a module; the framework layer stays untouched.**
+Modular development (mirroring Laravel's modular partitioning): `auth / users / invites / points / suffixes / holders / domains / dns / transfers / abuse / gateway / admin / settings / audit` — each module is a self-contained service layer; HTTP handlers stay thin in `src/routes/` (parse → service call → envelope). **Adding a capability = adding a method inside a module service + a thin route; the framework layer stays untouched.** Guard tests (`test/guards.test.ts`) enforce the invariants at all times.
+
+## Quickstart
+
+```bash
+pnpm install                # deps (approve native builds if prompted: better-sqlite3 / esbuild / workerd)
+npx drizzle-kit generate    # only when you change src/db/schema.ts (migrations snapshot)
+npx vitest run              # 33 tests: unit + guard + 12-step e2e smoke (Node, no workerd needed)
+npx tsc --noEmit && npx eslint src test
+npx wrangler deploy         # real deploy: set D1/KV bindings in wrangler.toml first
+```
+
+The e2e smoke boots the entire portal in Node (better-sqlite3 with the same migrations + a Map-backed KV; the registry gateway and OAuth providers are stubbed behind a fetch router) and drives every flow over real HTTP — first-run wizard → seeded super_admin → suffix pricing → invite signup → domain registration → DNS → webhook mirror → transfer → ban cascade → audit trail.
 
 ## Docs
 
@@ -38,7 +50,7 @@ Modular development (mirroring Laravel's modular partitioning): `auth / users / 
 | [AGENTS.md](AGENTS.md) | **Entry point for AI coding assistants**: repo map, architectural invariants, how to add modules/events, coding conventions |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Architecture deep dive: layering model, request lifecycle, event catalog, DB helper, queues and caching |
 | [docs/PLAN.md](docs/PLAN.md) | Full plan: feature matrix, 13-table D1 schema, state machines, security design, milestones M1–M5, registry dependency audit |
-| [docs/PROTOCOL.md](docs/PROTOCOL.md) | Portal ↔ registry HMAC gateway protocol v1 (27 actions + outbound webhooks + idempotency ledger) |
+| [docs/PROTOCOL.md](docs/PROTOCOL.md) | Portal ↔ registry HMAC gateway protocol v1 (31 actions + outbound webhooks + idempotency ledger) |
 
 ## Contributing
 

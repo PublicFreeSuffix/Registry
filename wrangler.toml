@@ -1,0 +1,26 @@
+#:schema node_modules/wrangler/config-schema.json
+# RegistryPortal — single `wrangler deploy` ships the whole portal (Hono SSR + D1 + KV + Cron).
+name = "registry-portal"
+main = "src/index.ts"
+compatibility_date = "2026-06-01"
+compatibility_flags = ["nodejs_compat"]
+
+[triggers]
+crons = ["*/10 * * * *"]
+
+# D1 is the only source of truth (docs/PLAN.md §1 locked decisions).
+[[d1_databases]]
+binding = "DB"
+database_name = "registry"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+# KV holds only lossy caches (WHOIS snapshots / availability / suffix catalog / feed).
+[[kv_namespaces]]
+binding = "CACHE"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+
+[vars]
+# Brand placeholder carried through the whitelabel convention; the real brand is
+# written by the Setup Wizard into the settings single source (never edit here).
+APP_NAME = "Registry"

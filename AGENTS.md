@@ -7,7 +7,7 @@ This file is the single source of truth for engineering rules in this repository
 ## 1. What this project is (30-second context)
 
 - An OEM (whitelabel) domain registry portal running on **Cloudflare Workers**: its own user system (OAuth + Turnstile + invite codes), its own points billing, its own DNS control plane.
-- **Zero sharing** with the registry backend: no shared database, no shared login. The only channel is the HMAC gateway protocol (`docs/PROTOCOL.md`, 27 actions + outbound webhooks + the `x-registrar-delivery` idempotency ledger).
+- **Zero sharing** with the registry backend: no shared database, no shared login. The only channel is the HMAC gateway protocol (`docs/PROTOCOL.md`, 31 actions + outbound webhooks + the `x-registrar-delivery` idempotency ledger).
 - **Zero email leg** (locked decision): domain lifecycle notifications are delivered by the registry directly to the WHOIS profile holder's mailbox; the portal implements no mail sending and does not accept external domains.
 - Locked stack: TypeScript strict + Hono + Drizzle ORM + D1 + KV + Cron Triggers + Static Assets; pnpm; vitest; single-command `wrangler deploy`.
 
@@ -18,42 +18,49 @@ RegistryPortal/
 ├── AGENTS.md                  # this file (engineering rules entry)
 ├── README.md                  # project intro (human readers)
 ├── LICENSE                    # MIT
-├── wrangler.toml              # Workers config (lands with M1)
+├── wrangler.toml              # Workers config (D1 + KV + Cron + nodejs_compat)
+├── drizzle.config.ts          # drizzle-kit migrations config
 ├── src/
 │   ├── core/                  # framework layer (business-agnostic; never embed business logic here)
-│   │   ├── container.ts       #   service container + provider registration
-│   │   ├── kernel.ts          #   HTTP Kernel: middleware pipeline orchestration
-│   │   ├── router.ts          #   route assembly (Hono, mounted per module)
+│   │   ├── container.ts       #   service container + Binding keys (re-bindable capabilities)
+│   │   ├── kernel.ts          #   HTTP Kernel: middleware, auth assertions, session constants
 │   │   ├── events/            #   EventBus (typed emit/on) + event type catalog
-│   │   ├── exceptions.ts      #   AppError hierarchy + global handler (unified envelope)
-│   │   ├── response.ts        #   {ok,data} / {error,code} response envelope single source
-│   │   ├── db.ts              #   D1 + Drizzle instance + transaction helper
-│   │   ├── queue.ts           #   job queue abstraction (D1 persistent queue + Cron driver)
-│   │   └── cache.ts           #   KV cache helper (key conventions / TTL / versioned keys)
-│   ├── modules/               # business modules (self-contained; see "4. Module anatomy")
-│   │   ├── auth/              #   OAuth (GitHub/Google/Cloudflare) + sessions + Turnstile
+│   │   ├── exceptions.ts      #   AppError hierarchy + REGISTRY_TERMINAL_CODES (unified envelope)
+│   │   ├── response.ts        #   {ok,data} / {ok:false,error} response envelope single source
+│   │   ├── db.ts              #   D1 + Drizzle instance + withTransaction (ALS) + cursor codec
+│   │   ├── queue.ts           #   D1 persistent queue (claim/complete/fail, bounded retries)
+│   │   └── cache.ts           #   KV cache helper (key conventions / TTL / getOrSet)
+│   ├── modules/               # business modules (self-contained service layer; see "4. Module anatomy")
+│   │   ├── auth/              #   OAuth providers + sessions + loginOrSignup (first-run bootstrap)
 │   │   ├── users/             #   user profiles / bans
 │   │   ├── invites/           #   invite codes / mutual rewards
-│   │   ├── points/            #   points ledger (append-only) / charges / adjustments
-│   │   ├── domains/           #   search / register / renew / release / transfer / holder profiles
-│   │   ├── dns/               #   batch records / NS / DNSSEC / zone status / reconciliation
-│   │   ├── gateway/           #   registry gateway client (the ONLY outbound integration surface)
-│   │   ├── mail/              #   mail webhook consumption / event logging (no sending)
-│   │   ├── admin/             #   admin operations (ban cascade / invites / adjustments / audit queries)
+│   │   ├── points/            #   points ledger (append-only; balance = SUM) + signup/invite listeners
+│   │   ├── suffixes/          #   catalog mirror (portal price-authoritative) / availability / reserved labels
+│   │   ├── holders/           #   WHOIS contact profiles (registry handle carrier)
+│   │   ├── domains/           #   register / renew / release / mirror / reconciliation (order machine)
+│   │   ├── dns/               #   records (BIND-lite batch) / NS / DNSSEC / zone status
+│   │   ├── transfers/         #   intra-portal ownership transfer (registry rebind conveyance)
+│   │   ├── abuse/             #   abuse reporting (anti-enumeration lookup codes)
+│   │   ├── gateway/           #   registry gateway client (the ONLY outbound integration surface) + webhook consumption
+│   │   ├── admin/             #   admin operations (ban cascade / adjustments / invites / audit queries)
 │   │   ├── settings/          #   settings single source + Setup Wizard
 │   │   └── audit/             #   audit log (append-only)
-│   ├── helpers/               # generic helpers (stateless, no IO-side effects)
-│   ├── jobs/                  # Cron entries + queue workers (reconciliation / sweep / retry)
-│   └── index.ts               # Worker entry (fetch/scheduled/queue assembly)
+│   ├── routes/                # thin HTTP handlers grouped by surface (public/auth/dashboard/admin/internal/setup)
+│   ├── pages.ts               # SSR pages (landing/dashboard/setup; geotrus design tokens)
+│   ├── ui.ts                  # layout/i18n/tokens shared by SSR
+│   ├── helpers/               # generic helpers (id / hmac / time — stateless, no IO side effects)
+│   ├── jobs/                  # Cron entries + queue workers (reconciliation / sweep / timeout reclaim)
+│   ├── app.ts                 # service bundle assembly (per-env WeakMap) + middleware pipeline + listener wiring
+│   └── index.ts               # Worker entry (fetch + scheduled cron drain)
 ├── migrations/                # drizzle-kit migrations (D1)
-├── test/                      # vitest (unit tests + guard tests, see "7")
+├── test/                      # vitest (unit + guard + e2e smoke, see "7")
 └── docs/
     ├── PLAN.md                # plan (feature matrix / 13-table schema / state machines / M1–M5 / registry dependency audit)
     ├── ARCHITECTURE.md        # architecture deep dive (canonical; on conflict with this file, it wins)
-    └── PROTOCOL.md            # gateway protocol v1 (27 actions / webhooks / idempotency)
+    └── PROTOCOL.md            # gateway protocol v1 (31 actions / webhooks / idempotency)
 ```
 
-**Current status: pre-M1 (docs only)**. When the M1 skeleton starts, directories land per this map; the map is the directory contract — changes require a task note and a same-commit update of this section.
+**Current status: M1–M5 implemented** (full portal: auth/points/domains/DNS/admin/transfers + first-run wizard + e2e smoke). The map is the directory contract — changes require a task note and a same-commit update of this section.
 
 ## 3. Architectural invariants (hard red lines; violations get reworked)
 
@@ -61,7 +68,7 @@ RegistryPortal/
 2. **Unified request management**: every HTTP entry passes through the Kernel middleware pipeline; route handlers only "parse input → call Action → return envelope". No business logic, no direct DB queries, no bare `Response.json` in handlers. All output goes through the `core/response.ts` envelope.
 3. **Validation single source**: one zod Form Request schema per endpoint (`modules/x/schemas.ts`); handlers trust validated values. No scattered re-validation inside handlers.
 4. **Centralized exceptions**: business failures always `throw new AppError(code, ...)`; the global handler maps them to the unified envelope. No try/catch swallowing in handlers, no hand-rolled error responses. The error-code closed set lives in `core/exceptions.ts`.
-5. **SQL isolation**: SQL appears only in repositories (`modules/x/repositories.ts`); Services/Actions must not import drizzle directly. Cross-table reads go through repository composition or a dedicated query repository.
+5. **SQL isolation**: SQL appears only inside module service files (`modules/x/service.ts` — this project merges the repository into the service layer by decision, guard-enforced); route handlers, pages, and jobs must not touch drizzle directly. Cross-module reads go through the owning module's public service methods.
 6. **Single outbound surface**: every HTTP call to the registry lives in the `gateway` module (signing, idempotency keys, retries, error mapping all there); other modules call typed methods exposed by gateway. No hand-rolled fetches.
 7. **Points ledger is append-only**: points changes only through the `points` module's ledger entry points (balance = ledger-derived). No module may write a balance column directly.
 8. **No missing audit surface**: admin operations and points adjustments must land in the `audit` module (actor / action / target / reason), append-only.
@@ -70,19 +77,17 @@ RegistryPortal/
 
 ## 4. Module anatomy
 
-Every module is self-contained; new modules follow this template:
+Every module is self-contained; the implemented shape (deviating from the original Laravel-file template by decision — repository merged into service, routes centralized):
 
 ```
 src/modules/<name>/
-├── routes.ts        # Hono sub-router: thin handlers (parse → Action → envelope)
-├── schemas.ts       # zod Form Requests (single source for input/output DTOs)
-├── actions.ts       # use-case layer (one public method = one use case; orchestrate service/repo + emit events)
-├── services.ts      # domain logic (reusable across actions)
-├── repositories.ts  # all SQL for this module (drizzle)
-├── events.ts        # events emitted by this module + trigger-point constants
-├── listeners.ts     # handlers for cross-module events subscribed (registered at Kernel assembly)
-└── __tests__/       # unit tests + guard tests
+├── service.ts       # domain layer: all SQL + use cases + bus.emit() (one public method = one use case)
+├── listeners.ts     # (when subscribed) cross-module event handlers, wired at app.ts assembly
+├── types.ts         # (when needed) module-local types / state maps
+└── oauth.ts / sessions.ts / webhook.ts / client.ts  # (gateway/auth only) split by concern
 ```
+
+HTTP handlers live centrally in `src/routes/<surface>.ts` and stay thin: parse (zod schema) → service call → envelope. Guard tests (test/guards.test.ts) enforce: no SQL in routes, single ledger/audit insert point, gateway-only fetch, settings-only key reads.
 
 **How to add a business capability (standard flow)**:
 1. Define the Form Request and output DTO in the target module's `schemas.ts`;
@@ -108,23 +113,24 @@ src/modules/<name>/
 
 ## 7. Testing conventions
 
-- vitest; two kinds of tests:
-  - **Unit tests**: Action/Service/pure-function behavior;
-  - **Guard tests**: string-anchor assertions against source code (compile-time sentinels for the architectural invariants) — e.g. assert `routes.ts` contains no direct `db.` queries, points balance only flows through ledger entry points, no `fetch(` outside the gateway module. **When the architecture gets broken, guard tests go red before humans notice.**
+- vitest; three kinds of tests:
+  - **Unit tests**: Service/pure-function behavior (points ledger, gateway signing/idempotency, BIND-lite parser);
+  - **Guard tests**: string-anchor assertions against source code (compile-time sentinels for the architectural invariants) — e.g. assert route files contain no direct `db.` queries, points balance only flows through the ledger entry point, no `fetch(` outside the gateway module, transfers convey through `domain.contact.rebind`. **When the architecture gets broken, guard tests go red before humans notice.**
+  - **e2e smoke** (test/e2e.smoke.test.ts): the full portal boots in Node (better-sqlite3 + Map-KV, stubbed gateway/OAuth via a fetch router) and every flow is driven over real HTTP — wizard gate → seeded admin → setup → pricing → invite signup → register → DNS → webhook → transfer → ban cascade → audit.
 - Changes to shared layers (`core/`) must run the full test suite; business-module changes run their own module + guards.
 - CI (after M1): lint + test + tsc --noEmit in parallel, build serially last.
 
 ## 8. Gateway integration guide (registry backend)
 
-- Single source of truth: `docs/PROTOCOL.md` (27 actions, error envelope + terminal-code closed set, `x-registrar-delivery` idempotency ledger, outbound webhook event table).
+- Single source of truth: `docs/PROTOCOL.md` (31 actions, error envelope + terminal-code closed set, `x-registrar-delivery` idempotency ledger, outbound webhook event table).
 - Portal-side implementation points: HMAC-SHA256(`${ts}.${body}`) verification fail-closed (no key configured = channel closed); idempotency keys via the ledger table (replays return the first result); webhook signature verification before rate limiting, `delivery_id` unique-constraint idempotency; **tolerate unknown events/error codes/extra fields** (the protocol evolves as additive minors).
 - Reconciliation discipline: webhooks are incremental, `domain.list` is authoritative — a Cron job periodically compares status/expires_at/handle/hold projections in full and repairs drift. A lost webhook is not an incident; a mirror inconsistent with the authoritative state is.
 
 ## 9. Milestones & current status
 
-- Status: **pre-M1** (docs ready, no code yet).
-- M1 skeleton → M2 commerce (holders/domains/points/invites/orders) → M3 DNS → M4 admin surface (ban cascade/audit) → M5 transfer/decommission/e2e/open-source packaging. Scope and the 13-table schema: `docs/PLAN.md`.
-- The second-round registry integration gap analysis (5 new integrations: `suffix.catalog` / `domain.list` / `domain.contact.rebind` / `domain.suspend.set` / availability expansion) is in `docs/PLAN.md` §9 — verify registry-side availability before implementing.
+- Status: **M1–M5 implemented** (2026-12-11): auth (first-run super_admin bootstrap + invite gate), points ledger (signup grant + mutual invite rewards), suffix catalog mirror (portal price-authoritative), holders/domains/DNS (order machine + webhook mirror + reconciliation), admin surface (ban cascade / adjustments / audit), intra-portal transfers (registry `domain.contact.rebind` conveyance), Setup Wizard (six steps + gateway test connection + initial catalog sync), e2e smoke (12-step full-flow over real HTTP).
+- Verification chain: `npx tsc --noEmit` + `npx eslint src test` + `npx vitest run` (33 tests: unit + guard + e2e smoke) — all green before merging.
+- The second-round registry integration gap analysis (5 new integrations: `suffix.catalog` / `domain.list` / `domain.contact.rebind` / `domain.suspend.set` / availability expansion) is in `docs/PLAN.md` §9 — implemented on both sides (portal consumes all five; registry gateway ships 31 actions).
 
 ## 10. Working discipline for AI coding assistants
 
