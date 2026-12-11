@@ -8,20 +8,20 @@ RegistryPortal runs on Cloudflare Workers (no long-lived Node process, no filesy
 
 | Laravel concept | RegistryPortal counterpart | Location |
 |---|---|---|
-| HTTP Kernel + middleware pipeline | `core/kernel.ts`: unified middleware chain (auth / rate limit / Turnstile / session / request context) | `core/kernel` |
-| Form Request | zod Form Request schema, one per endpoint, single source | `modules/*/schemas.ts` |
-| Service Container | lightweight DI container + ServiceProvider registration, interfaces re-bindable | `core/container.ts` |
-| Service Provider | module provider: registers routes / event listeners / container bindings | each module's `provider.ts` |
-| Events / Listeners | typed EventBus, module decoupling, async listeners via `waitUntil` | `core/events/` |
+| HTTP Kernel + middleware pipeline | `core/kernel.ts`: security headers / request context / first-run wizard gate / auth assertions / rate limiting | `core/kernel.ts` + `app.ts` pipeline |
+| Form Request | zod schema per endpoint, single source (imported by thin route handlers) | `modules/*/service.ts` schema exports |
+| Service Container | per-env service bundle (WeakMap) assembled in `app.ts`; Binding keys re-bindable | `core/container.ts` + `app.ts` |
+| Service Provider | module service factories wired at bundle assembly | `app.ts` buildServices |
+| Events / Listeners | typed EventBus, module decoupling, listeners wired once per bundle | `core/events/` + `app.ts` registerListeners |
 | Queues / Jobs | D1 persistent queue + Cron-driven, swappable driver interface (e.g. Cloudflare Queues) | `core/queue.ts` |
-| Eloquent / DB facade | Drizzle + unified DB helper (transactions / cursor pagination / audit columns) | `core/db.ts` + `modules/*/repositories.ts` |
-| Repository pattern | all SQL isolated in repositories; Services/Actions contain zero SQL | `modules/*/repositories.ts` |
-| Actions (single-command classes) | one public method = one use case; orchestration + transaction + emit | `modules/*/actions.ts` |
+| Eloquent / DB facade | Drizzle + unified DB helper (transactions / cursor pagination / audit columns) | `core/db.ts` + `modules/*/service.ts` |
+| Repository pattern | all SQL isolated in module service files (**repo merged into the service layer by decision**, guard-enforced); routes/pages/jobs contain zero SQL | `modules/*/service.ts` |
+| Actions (single-command classes) | one public service method = one use case; orchestration + transaction + emit | `modules/*/service.ts` |
 | Exceptions Handler | AppError hierarchy + global handler → unified error envelope | `core/exceptions.ts` |
-| Helpers (global) | stateless pure-function helper library (id / time / result / retry / hmac / format) | `helpers/` |
-| Facades | typed container-resolved entry points (`gateway.`, `points.`, `settings.`) | `core/container.ts` |
+| Helpers (global) | stateless pure-function helper library (id / hmac / time) | `helpers/` |
+| Facades | typed bundle-resolved entry points (`gateway`, `points`, `settings`, …) | `core/container.ts` |
 | Config / Settings | settings single source + Setup Wizard writes, typed reads | `modules/settings` |
-| Rate limiting / ThrottleRequests | kernel middleware (D1/KV counters) | kernel middleware groups |
+| Rate limiting / ThrottleRequests | kernel middleware (KV counters) | `core/kernel.ts` |
 
 ## 1. Request lifecycle
 
@@ -49,12 +49,10 @@ Client
 ## 2. Layering model and call rules
 
 ```
-routes (thin handlers)
-  → schemas (zod validation)
-    → actions (use cases: orchestration + transaction + emit events)
-      → services (domain logic, reusable)
-        → repositories (SQL, the only landing point)
-          → core/db (Drizzle + D1)
+routes (thin handlers, src/routes/<surface>.ts)
+  → zod schema parse (schema single-sourced in the owning module's service.ts)
+    → module service method (use case: SQL + transaction + emit events)
+      → core/db (Drizzle + D1, withTransaction flattening)
 
 Cross-cutting: events (cross-module reactions) / queue (async jobs) / cache (KV) / audit / gateway (outbound registry calls)
 ```
@@ -101,7 +99,7 @@ bus.on(eventType, handler, opts?): void    // registered at Kernel assembly (cal
 | Invites | `invite.consumed` / `invite.reward.issued` | invites / points | points posting, notification logging |
 | Points | `points.charged` / `points.credited` / `points.adjusted` | points | audit, order state progression |
 | Orders | `order.created` / `order.completed` / `order.failed` | domains | points refunds, audit |
-| Domains | `domain.registered` / `domain.renewed` / `domain.expired` / `domain.suspended` / `domain.released` | gateway (webhook-driven) | domains mirror update, user notification logging, audit |
+| Domains | `domain.registered` / `domain.renewed` / `domain.expired` / `domain.suspended` / `domain.reactivated` / `domain.released` | domains / gateway (webhook re-emitted) | domains mirror update (`applyMirrorStatus` — no re-echo), audit |
 | Domains | `domain.contact.rebound` / `domain.ns.changed` / `domain.transfer.completed` | domains | gateway calls, dns convergence trigger, audit |
 | DNS | `dns.records.applied` / `dns.records.converged` / `dns.records.failed` / `dns.zone.status.changed` | dns / gateway | dns_zones mirror, user notification logging |
 | Gateway | `gateway.webhook.received` (internal) | gateway | dispatch by event type to the mappings above |
@@ -117,7 +115,7 @@ bus.on(eventType, handler, opts?): void    // registered at Kernel assembly (cal
   - `withTransaction(fn)`: transaction helper (D1 batch semantics wrapped; nested calls flatten into one transaction scope);
   - `paginate(cursor)`: cursor pagination helper (no offset on large tables);
   - audit-column auto-fill (created_at / updated_at).
-- Repository base class: `BaseRepository` offers cursor-paginated queries, find-by-id, conditional update (0 rows → throw `conflict`) and other common surfaces; module repositories extend it and write only their own SQL.
+- Repository base class: superseded by the **repo-merged-into-service** decision — `modules/*/service.ts` is the only SQL landing point (guard test: route files contain no `db.` builder calls; ledger/audit each have exactly one insert site). Cursor pagination lives in `core/db.ts` (`encodeCursor`/`decodeCursor`, `(created_at,id)` tuple keyset).
 - The 13-table schema, state machines and lifecycles: `docs/PLAN.md` §4.
 
 ## 6. Queues and scheduling (Jobs / Cron)
