@@ -85,7 +85,8 @@ domain_max_years, domain_limit_reached, domain_expired, domain_released,
 whois_required, whois_contact_limit_reached, whois_contact_in_use,
 byos_admin_disabled, byos_low_expiry_hold, byos_suffix_private,
 byos_dnssec_unsupported, byos_agreement_required, ns_hosted_suffix,
-bad_request, forbidden, not_found, whois_verify_invalid
+bad_request, forbidden, not_found, whois_verify_invalid,
+ns_authorization_required, whois_reason_required
 ```
 
 Unknown codes are treated as retryable by the portal.
@@ -94,7 +95,7 @@ Unknown codes are treated as retryable by the portal.
 
 | action | payload | response (200 `{ok:true, …}` shape) |
 |---|---|---|
-| `availability` | `{label ≤80, suffix ≤120}` | `{available: bool, reason: string\|null}` |
+| `availability` | `{label ≤80, suffix ≤120}` | `{available: bool, reason: string\|null, labelUnicode, fqdnUnicode, premium: bool}` — IDN normalized display + premium flag (portal applies its own premium price tier on top; registry pricing is never relayed) |
 | `register` | `{fqdn, years: 1..3, contact, portalOrderId?}` — `contact = {label?, firstName, lastName, email, country (ISO-2), province, city, address1?, address2?, phone?, fax?}` | `{domainId, handle, expiresAt (ISO\|null), zoneCreated}` |
 | `renew` | `{fqdn, months: 1..36, portalOrderId?}` | `{expiresAt (ISO)}` |
 | `release` | `{fqdn}` | `{ok: true}` |
@@ -111,6 +112,10 @@ Unknown codes are treated as retryable by the portal.
 | `zone.status` | `{fqdn}` | `{status, …}` (portal polls for delegation activation) |
 | `zone.suspend.set` | `{fqdn, suspended: bool, reason 1..300}` | `{ok, zoneId, fqdn, status, alreadySet}` — admin suspend/resume of the zone's DNS resolution; idempotent (already in target state → `{ok, alreadySet:true}`); `ns_authorization_required`-style policy rejections are terminal |
 | `zone.ns.set` | `{fqdn, nameservers: 2..4 hostnames}` | `{ok, fqdn, nameservers, syncStatus}` — **the only NS write channel** (records.apply rejects apex NS); subject to the registry's NS authorization policy (`ns_authorization_required` when the suffix forbids external NS); delegation sync + zone apex-NS convergence happen server-side |
+| `suffix.catalog` | `{}` | `{suffixes: [{suffix, enabled, minLabelLength, maxLabelLength, idnRegistrationEnabled, idnRegistrationResolution, dnssecEnabled, registryExpiresAt? (BYOS only)}]}` — read-only suffix catalog (portal cron sync + TLD list page + pre-order rule validation); **carries no prices** (the portal is price-authoritative); private BYOS suffixes are never listed |
+| `domain.list` | `{cursor?, limit ≤200 (default 50), fqdn?}` | `{items: [{fqdn, status, expiresAt (ISO), handle, whoisVerifyDeadlineAt (ISO\|null), whoisHoldAt (ISO\|null), updatedAt (ISO)}], nextCursor?}` — paged authoritative projection of the service account's domains (released rows included); `fqdn` exact filter doubles as single-domain detail (no separate `domain.info`); **the portal's reconciliation single source** for repairing webhook-loss drift |
+| `domain.contact.rebind` | `{fqdn, contact}` (contact = register's contact shape) | `{handle, verifyDeadlineAt (ISO\|null)}` — transactional WHOIS-holder rebind (resets the domain's 7-day verification window, emits contactChanged, re-sends the verification mail to the new profile mailbox); covers holder management, intra-portal transfer conveyance and contact-edit push — **portal-side transfers are conveyed through this action, not `transfer.*`** (which carries main-site user-to-user semantics and is deprecated for portal consumption) |
+| `domain.suspend.set` | `{fqdn, suspended: bool, reason? ≤300}` | `{ok, fqdn, status, alreadySet?}` — admin suspend/resume of a domain (delegation withdrawal + sub-zone cascade + enforcement ledger + notice mail all preserved server-side); idempotent (already in target state → `alreadySet:true`; expired(hold) confirms `alreadySet` in both directions — revival is `renew` semantics); activating a WHOIS-held domain without `reason` → `whois_reason_required` (terminal) |
 | `zone.dnssec.set` | `{fqdn, enabled: bool}` | `{ok}` |
 | `transfer.code.create` | `{fqdn}` | `{transferCodeId, code (plaintext, returned once), expiresAt}` |
 | `transfer.precheck` | `{fqdn}` | precheck result |
@@ -136,6 +141,12 @@ Semantics the backend MUST honour:
 - `abuse.report` is rate-limited and anti-enumeration on the portal side; the
   backend should keep the same property (non-existent and released domains
   must yield the same error).
+- `transfer.*` actions carry main-site user-to-user transfer semantics and are
+  **deprecated for portal consumption** (the registry hard-rejects transferring
+  a domain to its owner, which is exactly the portal's shape): intra-portal
+  transfers are portal-internal ownership changes conveyed to the registry via
+  `domain.contact.rebind`. The actions stay implemented (no breaking change)
+  but new portal integrations must not use them.
 
 ## 4. Inbound: backend → portal webhooks
 
@@ -192,7 +203,7 @@ idempotent (return the existing ticket).
 To be protocol-compatible a backend must:
 
 1. implement §2 HMAC verification (fail-closed);
-2. implement the 27 actions of §3.2 it wants to support, with the documented
+2. implement the 31 actions of §3.2 it wants to support, with the documented
    error envelope (unknown action → `bad_request`, terminal);
 3. honour §3.2 semantics (service-account ownership, full-replace records,
    apex-NS protection, abuse anchoring);
